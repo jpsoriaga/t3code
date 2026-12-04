@@ -427,6 +427,10 @@
       "types": "./src/state/issueTrackers.ts",
       "default": "./src/state/issueTrackers.ts"
     },
+    "./state/project-board": {
+      "types": "./src/state/projectBoard.ts",
+      "default": "./src/state/projectBoard.ts"
+    },
     "./state/source-control": {
       "types": "./src/state/sourceControl.ts",
       "default": "./src/state/sourceControl.ts"

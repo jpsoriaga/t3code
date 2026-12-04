@@ -235,6 +235,18 @@ import {
   ThreadIssueKey,
 } from "./issue.ts";
 import {
+  ProjectBoardCard,
+  ProjectBoardCardList,
+  ProjectBoardCreateCardInput,
+  ProjectBoardDeleteCardInput,
+  ProjectBoardError,
+  ProjectBoardListCardsInput,
+  ProjectBoardMoveCardInput,
+  ProjectBoardOpenCardCounts,
+  ProjectBoardOpenCardCountsInput,
+  ProjectBoardUpdateCardInput,
+} from "./projectBoard.ts";
+import {
   GuestShareCreateError,
   GuestShareCreateInput,
   GuestShareCreateResult,
@@ -739,6 +751,13 @@ export const WS_METHODS = {
   issueTrackersList: "issueTrackers.list",
   issueTrackersConnect: "issueTrackers.connect",
   issueTrackersBindProject: "issueTrackers.bindProject",
+
+  projectBoardListCards: "projectBoard.listCards",
+  projectBoardOpenCardCounts: "projectBoard.openCardCounts",
+  projectBoardCreateCard: "projectBoard.createCard",
+  projectBoardUpdateCard: "projectBoard.updateCard",
+  projectBoardMoveCard: "projectBoard.moveCard",
+  projectBoardDeleteCard: "projectBoard.deleteCard",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
@@ -1633,6 +1652,42 @@ const WsIssueTrackersBindProjectRpc = Rpc.make(WS_METHODS.issueTrackersBindProje
   payload: IssueTrackerBindProjectInput,
   success: Schema.Void,
   error: IssueTrackerRpcError,
+});
+
+const WsProjectBoardListCardsRpc = Rpc.make(WS_METHODS.projectBoardListCards, {
+  payload: ProjectBoardListCardsInput,
+  success: ProjectBoardCardList,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardOpenCardCountsRpc = Rpc.make(WS_METHODS.projectBoardOpenCardCounts, {
+  payload: ProjectBoardOpenCardCountsInput,
+  success: ProjectBoardOpenCardCounts,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardCreateCardRpc = Rpc.make(WS_METHODS.projectBoardCreateCard, {
+  payload: ProjectBoardCreateCardInput,
+  success: ProjectBoardCard,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardUpdateCardRpc = Rpc.make(WS_METHODS.projectBoardUpdateCard, {
+  payload: ProjectBoardUpdateCardInput,
+  success: ProjectBoardCard,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardMoveCardRpc = Rpc.make(WS_METHODS.projectBoardMoveCard, {
+  payload: ProjectBoardMoveCardInput,
+  success: ProjectBoardCard,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardDeleteCardRpc = Rpc.make(WS_METHODS.projectBoardDeleteCard, {
+  payload: ProjectBoardDeleteCardInput,
+  success: Schema.Void,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
 });
 
 const WsSourceControlLookupRepositoryRpc = Rpc.make(WS_METHODS.sourceControlLookupRepository, {
@@ -2619,6 +2674,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsIssueTrackersListRpc,
   WsIssueTrackersConnectRpc,
   WsIssueTrackersBindProjectRpc,
+  WsProjectBoardListCardsRpc,
+  WsProjectBoardOpenCardCountsRpc,
+  WsProjectBoardCreateCardRpc,
+  WsProjectBoardUpdateCardRpc,
+  WsProjectBoardMoveCardRpc,
+  WsProjectBoardDeleteCardRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,

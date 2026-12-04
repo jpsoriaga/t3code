@@ -1,5 +1,5 @@
 import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { msg, T, useGT } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
 import type { SidebarProjectSnapshot } from "../sidebarProjectGrouping";
@@ -85,6 +85,74 @@ export function buildNewThreadInProjectItems(
       const group = input.projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
       const location = input.locationByEnvironmentId.get(project.environmentId);
       return [
+        ...(group?.memberProjects.flatMap((member) => [member.title, member.workspaceRoot]) ?? []),
+        ...(location ? [location.label] : []),
+      ];
+    },
+    renderDescription: (project) => (
+      <ProjectLocationDescription
+        location={input.locationByEnvironmentId.get(project.environmentId)}
+        workspaceRoot={project.workspaceRoot}
+        current={input.currentProjectKey === `${project.environmentId}:${project.id}`}
+      />
+    ),
+    icon: projectFaviconIcon,
+    runProject: input.runProject,
+    ...(input.pin ? { pin: input.pin } : {}),
+  });
+}
+
+/** Per-project searchable "Open board for {project}" actions. */
+export function buildOpenBoardProjectItems(
+  input: ProjectItemsInput & { readonly currentProjectKey: string | null },
+  resolve: MessageResolver = m,
+) {
+  return buildProjectActionItems({
+    projects: input.projects,
+    valuePrefix: "open-board",
+    title: (project) => resolve(msg`Open board for ${{ project: project.displayName }}`),
+    searchTerms: (project) => {
+      const group = input.projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
+      const location = input.locationByEnvironmentId.get(project.environmentId);
+      return [
+        "board",
+        "kanban",
+        "cards",
+        ...(group?.memberProjects.flatMap((member) => [member.title, member.workspaceRoot]) ?? []),
+        ...(location ? [location.label] : []),
+      ];
+    },
+    renderDescription: (project) => (
+      <ProjectLocationDescription
+        location={input.locationByEnvironmentId.get(project.environmentId)}
+        workspaceRoot={project.workspaceRoot}
+        current={input.currentProjectKey === `${project.environmentId}:${project.id}`}
+      />
+    ),
+    icon: projectFaviconIcon,
+    runProject: input.runProject,
+    ...(input.pin ? { pin: input.pin } : {}),
+  });
+}
+
+/** Per-project searchable "New card in {project}" actions. */
+export function buildNewCardInProjectItems(
+  input: ProjectItemsInput & { readonly currentProjectKey: string | null },
+  resolve: MessageResolver = m,
+) {
+  return buildProjectActionItems({
+    projects: input.projects,
+    valuePrefix: "new-card-in",
+    title: (project) => resolve(msg`New card in ${{ project: project.displayName }}`),
+    searchTerms: (project) => {
+      const group = input.projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
+      const location = input.locationByEnvironmentId.get(project.environmentId);
+      return [
+        "board",
+        "kanban",
+        "card",
+        "new",
+        "todo",
         ...(group?.memberProjects.flatMap((member) => [member.title, member.workspaceRoot]) ?? []),
         ...(location ? [location.label] : []),
       ];

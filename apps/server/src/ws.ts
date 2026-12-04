@@ -247,6 +247,7 @@ import { linkCreatedPullRequest } from "./git/linkCreatedPullRequest.ts";
 import * as ReviewService from "./review/ReviewService.ts";
 import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
+import * as ProjectBoard from "./project/ProjectBoard.ts";
 import { threadWorkspaceRoot } from "./project/threadWorkspaceRoot.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "./project/ThreadWorkspaceService.ts";
@@ -1630,6 +1631,7 @@ export const layerWsRpc = (
       const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
       const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
       const taskFolders = yield* TaskFolders.TaskFolders;
+      const projectBoard = yield* ProjectBoard.ProjectBoard;
       const layoutCommandApprovalWrites =
         yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
@@ -3346,6 +3348,12 @@ export const layerWsRpc = (
         [WS_METHODS.workspaceTaskFolder]: (input) =>
           taskFolders.find(input.worktreePath).pipe(Effect.map((taskFolder) => ({ taskFolder }))),
         [WS_METHODS.workspaceAddTaskFolderRepository]: (input) => taskFolders.addRepository(input),
+        [WS_METHODS.projectBoardListCards]: (input) => projectBoard.listCards(input),
+        [WS_METHODS.projectBoardOpenCardCounts]: () => projectBoard.openCardCounts(),
+        [WS_METHODS.projectBoardCreateCard]: (input) => projectBoard.createCard(input),
+        [WS_METHODS.projectBoardUpdateCard]: (input) => projectBoard.updateCard(input),
+        [WS_METHODS.projectBoardMoveCard]: (input) => projectBoard.moveCard(input),
+        [WS_METHODS.projectBoardDeleteCard]: (input) => projectBoard.deleteCard(input),
         [WS_METHODS.workspaceLayoutCommands]: (input) =>
           taskFolders.layoutCommands(input.projectId),
         // The one place an approval is recorded: a person's client session, behind the scope.

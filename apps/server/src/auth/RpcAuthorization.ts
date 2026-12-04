@@ -167,6 +167,13 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.issueTrackersList]: AuthOrchestrationReadScope,
   [WS_METHODS.issueTrackersConnect]: AuthSettingsWriteScope,
   [WS_METHODS.issueTrackersBindProject]: AuthSettingsWriteScope,
+  // Board cards are the user's own notes about work in a project, written like a thread is.
+  [WS_METHODS.projectBoardListCards]: AuthOrchestrationReadScope,
+  [WS_METHODS.projectBoardOpenCardCounts]: AuthOrchestrationReadScope,
+  [WS_METHODS.projectBoardCreateCard]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectBoardUpdateCard]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectBoardMoveCard]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectBoardDeleteCard]: AuthOrchestrationOperateScope,
   [WS_METHODS.pullRequestsPreview]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsChecks]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsActivity]: AuthOrchestrationReadScope,

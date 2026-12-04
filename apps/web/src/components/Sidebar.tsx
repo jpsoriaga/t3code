@@ -13,7 +13,7 @@ import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./CustomSnoozeDialog";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import {
   DndContext,
@@ -73,6 +73,7 @@ import {
   ChevronDownIcon,
   FolderIcon,
   FolderPlusIcon,
+  KanbanIcon,
   PlusIcon,
   SettingsIcon,
 } from "lucide-react";
@@ -159,6 +160,7 @@ import {
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { environmentProjects } from "../state/projects";
+import { projectBoardEnvironment } from "../state/projectBoard";
 import { threadEnvironment } from "../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
 import { useThreadSearch } from "../state/queries";
@@ -251,6 +253,7 @@ import { stackedThreadToast, toastManager } from "./ui/toast";
 import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
+import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { isProjectPinShortcut, ProjectPinButton } from "./ProjectPinButton";
 import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
@@ -319,6 +322,41 @@ function sameSidebarProviderEntries(
     }
   }
   return true;
+}
+
+export const sidebarOpenCardCountsAtom = Atom.make((get) => {
+  const next = new Map<string, number>();
+  for (const [environmentId] of get(environmentPresentations.serverConfigsAtom)) {
+    const result = get(projectBoardEnvironment.openCardCounts({ environmentId, input: {} }));
+    const data = AsyncResult.getOrElse(result, () => null);
+    if (data !== null) {
+      for (const entry of data.counts) {
+        if (entry.count > 0) {
+          next.set(`${environmentId}:${entry.projectId}`, entry.count);
+        }
+      }
+    }
+  }
+  const previous = Option.getOrNull(get.self<ReadonlyMap<string, number>>());
+  if (
+    previous !== null &&
+    previous.size === next.size &&
+    [...next].every(([key, value]) => previous.get(key) === value)
+  ) {
+    return previous;
+  }
+  return next;
+});
+
+function projectGroupOpenCardCount(
+  group: SidebarProjectSnapshot,
+  counts: ReadonlyMap<string, number>,
+): number {
+  let total = 0;
+  for (const ref of group.memberProjectRefs) {
+    total += counts.get(`${ref.environmentId}:${ref.projectId}`) ?? 0;
+  }
+  return total;
 }
 
 // Resolve providers per environment because default instance ids collide across environments.
@@ -856,6 +894,7 @@ function useSidebarLookups() {
   const environments = useEnvironmentIdentities();
   const serverConfigs = useServerConfigs();
   const providerEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
+  const openCardCountsByProjectKey = useAtomValue(sidebarOpenCardCountsAtom);
   const projectGroups = useSidebarProjectGroups();
   const environmentLabelById = new Map(
     environments.map((environment) => [environment.environmentId, environment.label] as const),
@@ -887,6 +926,7 @@ function useSidebarLookups() {
     projectGroups,
     environmentLabelById,
     providerEntriesByEnvironment,
+    openCardCountsByProjectKey,
     projectByKey,
     projectDisplayNameByKey,
     projectGroupByScopeKey,
@@ -960,6 +1000,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectGroups,
     environmentLabelById,
     providerEntriesByEnvironment,
+    openCardCountsByProjectKey,
     projectByKey,
     projectDisplayNameByKey,
     projectGroupByScopeKey,
@@ -1322,6 +1363,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       openProjectSettings(projectGroup);
     },
   );
+  const openProjectBoard = useStableCallback((group: SidebarProjectSnapshot) => {
+    if (isMobile) setOpenMobile(false);
+    const [entry] = buildSidebarProjectPickerEntries({
+      groups: [group],
+      preferredProjectRef: resolveThreadActionProjectRef({
+        ...newThreadContext,
+        activeThread: newThreadContext.activeThread ?? undefined,
+      }),
+    });
+    const target = entry?.targetProject ?? group;
+    void router.navigate({
+      to: "/board/$environmentId/$projectId",
+      params: { environmentId: target.environmentId, projectId: target.id },
+    });
+  });
   const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
     if (isMobile) setOpenMobile(false);
     const [entry] = buildSidebarProjectPickerEntries({
@@ -1347,6 +1403,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           api.contextMenu.show(
             [
               { id: "new-thread", label: gt`New thread` },
+              { id: "open-board", label: gt`Open board`, icon: "kanban" },
               { id: "copy-path", label: gt`Copy path` },
               ...(canPinProject(group)
                 ? [
@@ -1365,6 +1422,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         switch (clicked.value) {
           case "new-thread":
             startThreadInProjectFolder(group);
+            return;
+          case "open-board":
+            openProjectBoard(group);
             return;
           case "copy-path":
             copyPathToClipboard(group.workspaceRoot, { path: group.workspaceRoot });
@@ -3369,6 +3429,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           );
                         }
                         const project = projectGroupByScopeKey.get(item.value) ?? null;
+                        const openCardCount = project
+                          ? projectGroupOpenCardCount(project, openCardCountsByProjectKey)
+                          : 0;
                         const isSelected = project
                           ? projectScopeKeys.includes(item.value)
                           : projectScopeKeys.length === 0;
@@ -3399,6 +3462,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               )}
                             </ProjectScopeRowIcon>
                             <span className="min-w-0 truncate text-sm">{item.label}</span>
+                            {openCardCount > 0 ? (
+                              <Badge
+                                variant="secondary"
+                                size="sm"
+                                data-testid="sidebar-project-open-card-count"
+                                aria-label={gt`${plural(
+                                  { count: openCardCount },
+                                  {
+                                    one: part`${{ count: openCardCount }} open card`,
+                                    other: part`${{ count: openCardCount }} open cards`,
+                                  },
+                                )}`}
+                              >
+                                <span className="tabular-nums">{openCardCount}</span>
+                              </Badge>
+                            ) : null}
                             {project && showProjectEnvironments ? (
                               <ProjectEnvironmentBadge
                                 group={project}
@@ -3408,6 +3487,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             ) : null}
                             {project ? (
                               <ProjectRowActions
+                                board={
+                                  <Button
+                                    size="icon-xs"
+                                    variant="ghost-muted"
+                                    aria-label={gt`Open board for ${{ project: project.displayName }}`}
+                                    title={gt`Open board for ${{ project: project.displayName }}`}
+                                    onPointerDown={(event) => event.stopPropagation()}
+                                    onClick={(event) => {
+                                      event.preventDefault();
+                                      event.stopPropagation();
+                                      suppressNextScopeChangeRef.current = true;
+                                      dispatchProjectScopeMenu({
+                                        type: "open-changed",
+                                        open: false,
+                                      });
+                                      openProjectBoard(project);
+                                    }}
+                                  >
+                                    <KanbanIcon aria-hidden className="size-3.5" />
+                                  </Button>
+                                }
                                 pin={
                                   canPinProject(project) ? (
                                     <ProjectPinButton
@@ -3768,8 +3868,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               key={`project-folder:${folder.group.projectKey}`}
                               group={folder.group}
                               collapsed={folder.collapsed}
+                              openCardCount={projectGroupOpenCardCount(
+                                folder.group,
+                                openCardCountsByProjectKey,
+                              )}
                               hiddenThreads={folder.hiddenThreads}
                               onToggle={toggleProjectFolder}
+                              onOpenBoard={openProjectBoard}
                               onNewThread={startThreadInProjectFolder}
                               onContextMenu={handleProjectFolderContextMenu}
                             />,

@@ -1,0 +1,220 @@
+/**
+ * A per-project Kanban board of the user's own notes about pending work: fixed columns, cards with
+ * a title, optional notes, and an optional link to one of the project's threads.
+ */
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import {
+  ProjectBoardCardId,
+  ProjectBoardCardNotFoundError,
+  ProjectBoardInvalidMoveError,
+  ProjectBoardProjectNotFoundError,
+  ProjectBoardStorageError,
+  ProjectBoardThreadNotInProjectError,
+  type ProjectBoardCard,
+  type ProjectBoardCardList,
+  type ProjectBoardCreateCardInput,
+  type ProjectBoardDeleteCardInput,
+  type ProjectBoardError,
+  type ProjectBoardListCardsInput,
+  type ProjectBoardMoveCardInput,
+  type ProjectBoardOpenCardCounts,
+  type ProjectBoardUpdateCardInput,
+  type ProjectId,
+  type ThreadId,
+} from "@t3tools/contracts";
+
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ProjectBoardCards from "../persistence/ProjectBoardCards.ts";
+
+export class ProjectBoard extends Context.Service<
+  ProjectBoard,
+  {
+    readonly listCards: (
+      input: ProjectBoardListCardsInput,
+    ) => Effect.Effect<ProjectBoardCardList, ProjectBoardError>;
+    readonly openCardCounts: () => Effect.Effect<ProjectBoardOpenCardCounts, ProjectBoardError>;
+    readonly createCard: (
+      input: ProjectBoardCreateCardInput,
+    ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
+    readonly updateCard: (
+      input: ProjectBoardUpdateCardInput,
+    ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
+    readonly moveCard: (
+      input: ProjectBoardMoveCardInput,
+    ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
+    readonly deleteCard: (
+      input: ProjectBoardDeleteCardInput,
+    ) => Effect.Effect<void, ProjectBoardError>;
+  }
+>()("t3/project/ProjectBoard") {}
+
+const make = Effect.gen(function* () {
+  const cards = yield* ProjectBoardCards.ProjectBoardCardsRepository;
+  const projects = yield* ProjectStore.ProjectStoreV2;
+  const projection = yield* ProjectionStore.ProjectionStoreV2;
+  const random = yield* SecureRandom.SecureRandom;
+
+  const storageError = (operation: string) => (cause: unknown) =>
+    new ProjectBoardStorageError({ operation, cause });
+
+  const requireProject = Effect.fn("ProjectBoard.requireProject")(function* (projectId: ProjectId) {
+    const project = yield* projects
+      .get(projectId)
+      .pipe(Effect.mapError(storageError("ProjectBoard.requireProject")));
+    if (Option.isNone(project)) {
+      return yield* new ProjectBoardProjectNotFoundError({ projectId });
+    }
+  });
+
+  const requireThreadInProject = Effect.fn("ProjectBoard.requireThreadInProject")(function* (
+    projectId: ProjectId,
+    threadId: ThreadId,
+  ) {
+    const thread = yield* projection
+      .getThreadShell(threadId)
+      .pipe(Effect.mapError(storageError("ProjectBoard.requireThreadInProject")));
+    if (thread === null || thread.projectId !== projectId) {
+      return yield* new ProjectBoardThreadNotInProjectError({ projectId, threadId });
+    }
+  });
+
+  const requireCard = Effect.fn("ProjectBoard.requireCard")(function* (cardId: ProjectBoardCardId) {
+    const existing = yield* cards
+      .get(cardId)
+      .pipe(Effect.mapError(storageError("ProjectBoard.requireCard")));
+    if (Option.isNone(existing)) {
+      return yield* new ProjectBoardCardNotFoundError({ cardId });
+    }
+    return existing.value;
+  });
+
+  const listCards: ProjectBoard["Service"]["listCards"] = Effect.fn("ProjectBoard.listCards")(
+    function* (input) {
+      yield* requireProject(input.projectId);
+      const list = yield* cards
+        .listByProject(input.projectId)
+        .pipe(Effect.mapError(storageError("ProjectBoard.listCards")));
+      return { cards: list };
+    },
+  );
+
+  const openCardCounts: ProjectBoard["Service"]["openCardCounts"] = Effect.fn(
+    "ProjectBoard.openCardCounts",
+  )(function* () {
+    const counts = yield* cards
+      .openCardCounts()
+      .pipe(Effect.mapError(storageError("ProjectBoard.openCardCounts")));
+    return { counts };
+  });
+
+  const createCard: ProjectBoard["Service"]["createCard"] = Effect.fn("ProjectBoard.createCard")(
+    function* (input) {
+      yield* requireProject(input.projectId);
+      const threadId = input.threadId ?? null;
+      if (threadId !== null) yield* requireThreadInProject(input.projectId, threadId);
+      const notes = input.notes?.trim() ? input.notes : null;
+      const id = ProjectBoardCardId.make(yield* random.uuidV4());
+      const createdAt = DateTime.formatIso(yield* DateTime.now);
+      return yield* cards
+        .insert({
+          id,
+          projectId: input.projectId,
+          column: input.column,
+          title: input.title,
+          notes,
+          threadId,
+          createdAt,
+        })
+        .pipe(Effect.mapError(storageError("ProjectBoard.createCard")));
+    },
+  );
+
+  const updateCard: ProjectBoard["Service"]["updateCard"] = Effect.fn("ProjectBoard.updateCard")(
+    function* (input) {
+      const existing = yield* requireCard(input.cardId);
+      if (input.threadId !== undefined && input.threadId !== null) {
+        yield* requireThreadInProject(existing.projectId, input.threadId);
+      }
+      const title = input.title ?? existing.title;
+      const notes =
+        input.notes === undefined ? existing.notes : input.notes?.trim() ? input.notes : null;
+      const threadId = input.threadId === undefined ? existing.threadId : input.threadId;
+      const updatedAt = DateTime.formatIso(yield* DateTime.now);
+      const updated = yield* cards
+        .update({
+          cardId: input.cardId,
+          title,
+          notes,
+          threadId,
+          updatedAt,
+        })
+        .pipe(Effect.mapError(storageError("ProjectBoard.updateCard")));
+      if (Option.isNone(updated)) {
+        return yield* new ProjectBoardCardNotFoundError({ cardId: input.cardId });
+      }
+      return updated.value;
+    },
+  );
+
+  const moveCard: ProjectBoard["Service"]["moveCard"] = Effect.fn("ProjectBoard.moveCard")(
+    function* (input) {
+      const existing = yield* requireCard(input.cardId);
+      const beforeCardId = input.beforeCardId ?? null;
+      if (beforeCardId !== null) {
+        const anchor = yield* cards
+          .get(beforeCardId)
+          .pipe(Effect.mapError(storageError("ProjectBoard.moveCard")));
+        if (
+          beforeCardId === input.cardId ||
+          Option.isNone(anchor) ||
+          anchor.value.projectId !== existing.projectId ||
+          anchor.value.column !== input.column
+        ) {
+          return yield* new ProjectBoardInvalidMoveError({ cardId: input.cardId, beforeCardId });
+        }
+      }
+      const updatedAt = DateTime.formatIso(yield* DateTime.now);
+      const moved = yield* cards
+        .move({
+          cardId: input.cardId,
+          projectId: existing.projectId,
+          column: input.column,
+          beforeCardId,
+          updatedAt,
+        })
+        .pipe(Effect.mapError(storageError("ProjectBoard.moveCard")));
+      if (Option.isNone(moved)) {
+        return yield* new ProjectBoardCardNotFoundError({ cardId: input.cardId });
+      }
+      return moved.value;
+    },
+  );
+
+  const deleteCard: ProjectBoard["Service"]["deleteCard"] = Effect.fn("ProjectBoard.deleteCard")(
+    function* (input) {
+      const deleted = yield* cards
+        .delete(input.cardId)
+        .pipe(Effect.mapError(storageError("ProjectBoard.deleteCard")));
+      if (!deleted) {
+        return yield* new ProjectBoardCardNotFoundError({ cardId: input.cardId });
+      }
+    },
+  );
+
+  return ProjectBoard.of({
+    listCards,
+    openCardCounts,
+    createCard,
+    updateCard,
+    moveCard,
+    deleteCard,
+  });
+});
+
+export const layer = Layer.effect(ProjectBoard, make);

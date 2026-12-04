@@ -73,6 +73,7 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  KanbanIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -248,7 +249,9 @@ import {
   useSortedProjectGroups,
 } from "./CommandPaletteLookups";
 import {
+  buildNewCardInProjectItems,
   buildNewThreadInProjectItems,
+  buildOpenBoardProjectItems,
   buildProjectSearchItems,
 } from "./CommandPaletteProjectItems";
 import {
@@ -1846,6 +1849,69 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  if (contextualProjectRef !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "action:project-board",
+      searchTerms: ["board", "kanban", "cards", "todo", "doing", "done", "project"],
+      title: gt`Open project board`,
+      icon: <KanbanIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({
+          to: "/board/$environmentId/$projectId",
+          params: {
+            environmentId: contextualProjectRef.environmentId,
+            projectId: contextualProjectRef.projectId,
+          },
+        });
+      },
+    });
+  }
+
+  actionItems.push(
+    ...buildOpenBoardProjectItems(
+      {
+        projects: pickerProjects,
+        currentProjectKey: contextualProjectRef
+          ? `${contextualProjectRef.environmentId}:${contextualProjectRef.projectId}`
+          : null,
+        projectGroupByTargetKey,
+        locationByEnvironmentId: projectEnvironmentLocationById,
+        runProject: async (project) => {
+          await navigate({
+            to: "/board/$environmentId/$projectId",
+            params: {
+              environmentId: project.environmentId,
+              projectId: project.id,
+            },
+          });
+        },
+      },
+      messages,
+    ),
+    ...buildNewCardInProjectItems(
+      {
+        projects: pickerProjects,
+        currentProjectKey: contextualProjectRef
+          ? `${contextualProjectRef.environmentId}:${contextualProjectRef.projectId}`
+          : null,
+        projectGroupByTargetKey,
+        locationByEnvironmentId: projectEnvironmentLocationById,
+        runProject: async (project) => {
+          await navigate({
+            to: "/board/$environmentId/$projectId",
+            params: {
+              environmentId: project.environmentId,
+              projectId: project.id,
+            },
+            search: { new: true },
+          });
+        },
+      },
+      messages,
+    ),
+  );
 
   actionItems.push({
     kind: "action",
