@@ -3,6 +3,7 @@ import {
   type ProjectBoardCard,
   type ProjectBoardCardId,
   type ProjectBoardColumn,
+  type ProjectId,
 } from "@t3tools/contracts";
 
 const COLUMN_DROPPABLE_PREFIX = "column:";
@@ -111,4 +112,31 @@ export function resolveBoardCardDrop(input: {
   const current = currentCardPlacement(input.committedCards, input.activeCardId);
   if (placementsEqual(current, next)) return null;
   return next;
+}
+
+/**
+ * Translates a visual drop placement in a mixed-project column into the same-project anchor
+ * `moveCard` expects: the first card of `projectId` at or below `placement.beforeCardId` in
+ * `placement.column`, or null when none exists.
+ */
+export function resolveSameProjectBeforeCardId(input: {
+  readonly displayCards: ReadonlyArray<ProjectBoardCard>;
+  readonly activeCardId: ProjectBoardCardId;
+  readonly projectId: ProjectId;
+  readonly placement: ProjectBoardPlacement;
+}): ProjectBoardCardId | null {
+  const { displayCards, activeCardId, projectId, placement } = input;
+  if (placement.beforeCardId === null) return null;
+  const columnCards = displayCards.filter(
+    (card) => card.column === placement.column && card.id !== activeCardId,
+  );
+  const startIndex = columnCards.findIndex((card) => card.id === placement.beforeCardId);
+  if (startIndex === -1) return null;
+  for (let index = startIndex; index < columnCards.length; index += 1) {
+    const candidate = columnCards[index];
+    if (candidate !== undefined && candidate.projectId === projectId) {
+      return candidate.id;
+    }
+  }
+  return null;
 }

@@ -240,8 +240,10 @@ import {
   ProjectBoardCreateCardInput,
   ProjectBoardDeleteCardInput,
   ProjectBoardError,
+  ProjectBoardListAllCardsInput,
   ProjectBoardListCardsInput,
   ProjectBoardMoveCardInput,
+  ProjectBoardMoveCardToProjectInput,
   ProjectBoardOpenCardCounts,
   ProjectBoardOpenCardCountsInput,
   ProjectBoardUpdateCardInput,
@@ -753,10 +755,12 @@ export const WS_METHODS = {
   issueTrackersBindProject: "issueTrackers.bindProject",
 
   projectBoardListCards: "projectBoard.listCards",
+  projectBoardListAllCards: "projectBoard.listAllCards",
   projectBoardOpenCardCounts: "projectBoard.openCardCounts",
   projectBoardCreateCard: "projectBoard.createCard",
   projectBoardUpdateCard: "projectBoard.updateCard",
   projectBoardMoveCard: "projectBoard.moveCard",
+  projectBoardMoveCardToProject: "projectBoard.moveCardToProject",
   projectBoardDeleteCard: "projectBoard.deleteCard",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
@@ -1660,6 +1664,12 @@ const WsProjectBoardListCardsRpc = Rpc.make(WS_METHODS.projectBoardListCards, {
   error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
 });
 
+const WsProjectBoardListAllCardsRpc = Rpc.make(WS_METHODS.projectBoardListAllCards, {
+  payload: ProjectBoardListAllCardsInput,
+  success: ProjectBoardCardList,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
 const WsProjectBoardOpenCardCountsRpc = Rpc.make(WS_METHODS.projectBoardOpenCardCounts, {
   payload: ProjectBoardOpenCardCountsInput,
   success: ProjectBoardOpenCardCounts,
@@ -1680,6 +1690,12 @@ const WsProjectBoardUpdateCardRpc = Rpc.make(WS_METHODS.projectBoardUpdateCard, 
 
 const WsProjectBoardMoveCardRpc = Rpc.make(WS_METHODS.projectBoardMoveCard, {
   payload: ProjectBoardMoveCardInput,
+  success: ProjectBoardCard,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardMoveCardToProjectRpc = Rpc.make(WS_METHODS.projectBoardMoveCardToProject, {
+  payload: ProjectBoardMoveCardToProjectInput,
   success: ProjectBoardCard,
   error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
 });
@@ -2675,10 +2691,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsIssueTrackersConnectRpc,
   WsIssueTrackersBindProjectRpc,
   WsProjectBoardListCardsRpc,
+  WsProjectBoardListAllCardsRpc,
   WsProjectBoardOpenCardCountsRpc,
   WsProjectBoardCreateCardRpc,
   WsProjectBoardUpdateCardRpc,
   WsProjectBoardMoveCardRpc,
+  WsProjectBoardMoveCardToProjectRpc,
   WsProjectBoardDeleteCardRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,

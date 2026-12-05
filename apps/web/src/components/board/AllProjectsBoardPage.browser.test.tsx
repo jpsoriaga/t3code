@@ -1,0 +1,195 @@
+import { RegistryContext } from "@effect/atom-react";
+import type {
+  PendingProjectBoardMove,
+  PendingProjectBoardProjectMove,
+} from "@t3tools/client-runtime/state/project-board";
+import {
+  EnvironmentId,
+  ProjectBoardCardId,
+  ProjectId,
+  type ProjectBoardCard,
+  type ProjectBoardColumn,
+} from "@t3tools/contracts";
+import { Atom, AtomRegistry } from "effect/reactivity";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import { SidebarProvider } from "~/components/ui/sidebar";
+import { render } from "../../../test/render";
+import { AllProjectsBoardPage } from "./AllProjectsBoardPage";
+
+const ENVIRONMENT_ID = EnvironmentId.make("env-1");
+const PROJECT_A = ProjectId.make("proj-a");
+const PROJECT_B = ProjectId.make("proj-b");
+const DELETED_PROJECT = ProjectId.make("proj-deleted");
+const cardId = ProjectBoardCardId.make;
+
+const PROJECTS = [
+  {
+    id: PROJECT_A,
+    environmentId: ENVIRONMENT_ID,
+    title: "Alpha App",
+    workspaceRoot: "/tmp/alpha",
+    scripts: [],
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  },
+  {
+    id: PROJECT_B,
+    environmentId: ENVIRONMENT_ID,
+    title: "Beta Service",
+    workspaceRoot: "/tmp/beta",
+    scripts: [],
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  },
+];
+
+const mockState = vi.hoisted(() => ({
+  cards: [] as ReadonlyArray<ProjectBoardCard>,
+  pendingMovesAtom: null as unknown as Atom.Atom<ReadonlyArray<PendingProjectBoardMove>>,
+  pendingProjectMovesAtom: null as unknown as Atom.Atom<
+    ReadonlyArray<PendingProjectBoardProjectMove>
+  >,
+}));
+
+vi.mock("~/state/entities", () => ({
+  useProjects: () => PROJECTS,
+  useThreadShellsForProjectRefs: () => [],
+}));
+
+vi.mock("~/components/Sidebar", async () => {
+  const { Atom: EffectAtom } = await import("effect/reactivity");
+  return {
+    sidebarProviderEntriesAtom: EffectAtom.make(new Map()),
+  };
+});
+
+vi.mock("~/lib/archivedThreadsState", () => ({
+  useArchivedThreadSnapshots: () => ({
+    snapshots: [],
+    error: null,
+    isLoading: false,
+    refresh: () => {},
+  }),
+}));
+
+vi.mock("~/state/query", () => ({
+  useEnvironmentQuery: () => ({
+    data: { cards: mockState.cards },
+    dataUpdatedAt: 1,
+    error: null,
+    failure: null,
+    isPending: false,
+    isSuccess: true,
+    refresh: () => {},
+  }),
+}));
+
+vi.mock("~/state/projectBoard", async () => {
+  const { Atom: EffectAtom } = await import("effect/reactivity");
+  const allow = EffectAtom.make(true);
+  return {
+    projectBoardEnvironment: {
+      allCards: () => ({}),
+      pendingMoves: () => mockState.pendingMovesAtom,
+      pendingProjectMoves: () => mockState.pendingProjectMovesAtom,
+      updateCard: { permissionAtom: () => allow },
+      moveCard: { permissionAtom: () => allow },
+      moveCardToProject: { permissionAtom: () => allow },
+      deleteCard: { permissionAtom: () => allow },
+    },
+  };
+});
+
+vi.mock("~/state/use-atom-command", () => ({
+  useAtomCommand: () => vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
+}));
+
+function makeCard(
+  id: string,
+  title: string,
+  projectId: ProjectId,
+  column: ProjectBoardColumn,
+  labels: ReadonlyArray<string> = [],
+): ProjectBoardCard {
+  return {
+    id: cardId(id),
+    projectId,
+    column,
+    position: 1024,
+    title,
+    notes: null,
+    threadId: null,
+    priority: "none",
+    labels,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+}
+
+function setup(cards: ReadonlyArray<ProjectBoardCard>) {
+  window.localStorage.removeItem(`t3code:board-project-filter:${ENVIRONMENT_ID}`);
+  window.localStorage.removeItem(`t3code:board-label-filter:${ENVIRONMENT_ID}`);
+  mockState.cards = cards;
+  mockState.pendingMovesAtom = Atom.make<ReadonlyArray<PendingProjectBoardMove>>([]);
+  mockState.pendingProjectMovesAtom = Atom.make<ReadonlyArray<PendingProjectBoardProjectMove>>([]);
+  const registry = AtomRegistry.make();
+  return {
+    registry,
+    [Symbol.dispose]: () => registry.dispose(),
+  };
+}
+
+describe("AllProjectsBoardPage", () => {
+  it("renders project chips, skips deleted-project cards, and filters by project and label", async () => {
+    using fixture = setup([
+      makeCard("a", "Alpha UI", PROJECT_A, "todo", ["Frontend"]),
+      makeCard("b", "Beta API", PROJECT_B, "doing", ["Backend"]),
+      makeCard("c", "Orphan card", DELETED_PROJECT, "todo", ["Old"]),
+    ]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <AllProjectsBoardPage environmentId={ENVIRONMENT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}` },
+    );
+
+    await expect.element(screen.getByText("Alpha UI")).toBeVisible();
+    await expect.element(screen.getByText("Beta API")).toBeVisible();
+    await expect.element(screen.getByText("Orphan card")).not.toBeInTheDocument();
+
+    const chips = Array.from(
+      screen.container.querySelectorAll('[data-testid="project-board-card-project-chip"]'),
+    ).map((node) => node.textContent ?? "");
+    expect(chips[0]).toContain("Alpha App");
+    expect(chips[1]).toContain("Beta Service");
+
+    // Filter to Alpha App only
+    await userEvent.click(screen.getByTestId("all-boards-project-filter"));
+    const alphaOption = page.getByRole("menuitemcheckbox", { name: "Alpha App" });
+    await expect.element(alphaOption).toBeVisible();
+    await userEvent.click(alphaOption);
+    await userEvent.keyboard("{Escape}");
+
+    await expect.element(screen.getByText("Alpha UI")).toBeVisible();
+    await expect.element(screen.getByText("Beta API")).not.toBeInTheDocument();
+
+    // Clear project filter and filter by Backend label
+    await userEvent.click(screen.getByTestId("all-boards-project-filter"));
+    await userEvent.click(page.getByRole("menuitem", { name: "Clear filters" }));
+
+    await expect.element(screen.getByText("Beta API")).toBeVisible();
+
+    await userEvent.click(screen.getByTestId("all-boards-label-filter"));
+    const backendOption = page.getByRole("menuitemcheckbox", { name: "Backend" });
+    await expect.element(backendOption).toBeVisible();
+    await userEvent.click(backendOption);
+
+    await expect.element(screen.getByText("Beta API")).toBeVisible();
+    await expect.element(screen.getByText("Alpha UI")).not.toBeInTheDocument();
+  });
+});

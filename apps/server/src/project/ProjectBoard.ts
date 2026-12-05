@@ -22,6 +22,7 @@ import {
   type ProjectBoardError,
   type ProjectBoardListCardsInput,
   type ProjectBoardMoveCardInput,
+  type ProjectBoardMoveCardToProjectInput,
   type ProjectBoardOpenCardCounts,
   type ProjectBoardUpdateCardInput,
   type ProjectId,
@@ -38,6 +39,7 @@ export class ProjectBoard extends Context.Service<
     readonly listCards: (
       input: ProjectBoardListCardsInput,
     ) => Effect.Effect<ProjectBoardCardList, ProjectBoardError>;
+    readonly listAllCards: () => Effect.Effect<ProjectBoardCardList, ProjectBoardError>;
     readonly openCardCounts: () => Effect.Effect<ProjectBoardOpenCardCounts, ProjectBoardError>;
     readonly createCard: (
       input: ProjectBoardCreateCardInput,
@@ -48,11 +50,28 @@ export class ProjectBoard extends Context.Service<
     readonly moveCard: (
       input: ProjectBoardMoveCardInput,
     ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
+    readonly moveCardToProject: (
+      input: ProjectBoardMoveCardToProjectInput,
+    ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
     readonly deleteCard: (
       input: ProjectBoardDeleteCardInput,
     ) => Effect.Effect<void, ProjectBoardError>;
   }
 >()("t3/project/ProjectBoard") {}
+
+function normalizeLabels(labels: ReadonlyArray<string>): ReadonlyArray<string> {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of labels) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+  }
+  return result;
+}
 
 const make = Effect.gen(function* () {
   const cards = yield* ProjectBoardCards.ProjectBoardCardsRepository;
@@ -104,6 +123,15 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const listAllCards: ProjectBoard["Service"]["listAllCards"] = Effect.fn(
+    "ProjectBoard.listAllCards",
+  )(function* () {
+    const list = yield* cards
+      .listAll()
+      .pipe(Effect.mapError(storageError("ProjectBoard.listAllCards")));
+    return { cards: list };
+  });
+
   const openCardCounts: ProjectBoard["Service"]["openCardCounts"] = Effect.fn(
     "ProjectBoard.openCardCounts",
   )(function* () {
@@ -119,6 +147,8 @@ const make = Effect.gen(function* () {
       const threadId = input.threadId ?? null;
       if (threadId !== null) yield* requireThreadInProject(input.projectId, threadId);
       const notes = input.notes?.trim() ? input.notes : null;
+      const priority = input.priority ?? "none";
+      const labels = normalizeLabels(input.labels ?? []);
       const id = ProjectBoardCardId.make(yield* random.uuidV4());
       const createdAt = DateTime.formatIso(yield* DateTime.now);
       return yield* cards
@@ -129,6 +159,8 @@ const make = Effect.gen(function* () {
           title: input.title,
           notes,
           threadId,
+          priority,
+          labels,
           createdAt,
         })
         .pipe(Effect.mapError(storageError("ProjectBoard.createCard")));
@@ -145,6 +177,8 @@ const make = Effect.gen(function* () {
       const notes =
         input.notes === undefined ? existing.notes : input.notes?.trim() ? input.notes : null;
       const threadId = input.threadId === undefined ? existing.threadId : input.threadId;
+      const priority = input.priority ?? existing.priority;
+      const labels = input.labels === undefined ? existing.labels : normalizeLabels(input.labels);
       const updatedAt = DateTime.formatIso(yield* DateTime.now);
       const updated = yield* cards
         .update({
@@ -152,6 +186,8 @@ const make = Effect.gen(function* () {
           title,
           notes,
           threadId,
+          priority,
+          labels,
           updatedAt,
         })
         .pipe(Effect.mapError(storageError("ProjectBoard.updateCard")));
@@ -196,6 +232,22 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const moveCardToProject: ProjectBoard["Service"]["moveCardToProject"] = Effect.fn(
+    "ProjectBoard.moveCardToProject",
+  )(function* (input) {
+    const existing = yield* requireCard(input.cardId);
+    if (existing.projectId === input.projectId) return existing;
+    yield* requireProject(input.projectId);
+    const updatedAt = DateTime.formatIso(yield* DateTime.now);
+    const moved = yield* cards
+      .moveToProject({ cardId: input.cardId, projectId: input.projectId, updatedAt })
+      .pipe(Effect.mapError(storageError("ProjectBoard.moveCardToProject")));
+    if (Option.isNone(moved)) {
+      return yield* new ProjectBoardCardNotFoundError({ cardId: input.cardId });
+    }
+    return moved.value;
+  });
+
   const deleteCard: ProjectBoard["Service"]["deleteCard"] = Effect.fn("ProjectBoard.deleteCard")(
     function* (input) {
       const deleted = yield* cards
@@ -209,10 +261,12 @@ const make = Effect.gen(function* () {
 
   return ProjectBoard.of({
     listCards,
+    listAllCards,
     openCardCounts,
     createCard,
     updateCard,
     moveCard,
+    moveCardToProject,
     deleteCard,
   });
 });

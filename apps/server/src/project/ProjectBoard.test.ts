@@ -2,11 +2,13 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import {
   ProjectBoardCardId,
+  ProjectBoardCardLabels,
   ProjectId,
   ThreadId,
   type OrchestrationV2ThreadShell,
@@ -87,6 +89,8 @@ describe("ProjectBoard.createCard", () => {
         title: "One",
         notes: null,
         threadId: null,
+        priority: "none",
+        labels: [],
       });
       expect(first.createdAt).toBe(first.updatedAt);
       expect(second.position).toBeGreaterThan(first.position);
@@ -132,6 +136,45 @@ describe("ProjectBoard.createCard", () => {
       expect(foreign._tag).toBe("ProjectBoardThreadNotInProjectError");
     }).pipe(Effect.provide(layer)),
   );
+
+  it.effect(
+    "stores priority and normalizes labels by trimming and deduplicating case-insensitively",
+    () =>
+      Effect.gen(function* () {
+        const board = yield* ProjectBoard.ProjectBoard;
+        const created = yield* board.createCard({
+          projectId: PROJECT,
+          column: "todo",
+          title: "Tagged",
+          priority: "high",
+          labels: [" Bug ", "frontend", "BUG", "Frontend"],
+        });
+
+        expect(created.priority).toBe("high");
+        expect(created.labels).toEqual(["Bug", "frontend"]);
+
+        const kept = yield* board.updateCard({
+          cardId: created.id,
+          title: "Still tagged",
+        });
+        expect(kept.priority).toBe("high");
+        expect(kept.labels).toEqual(["Bug", "frontend"]);
+
+        const updated = yield* board.updateCard({
+          cardId: created.id,
+          priority: "low",
+          labels: ["UX", "ux", "Backend"],
+        });
+        expect(updated.priority).toBe("low");
+        expect(updated.labels).toEqual(["UX", "Backend"]);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it("rejects more than 5 labels at the schema level", () => {
+    const decode = Schema.decodeUnknownSync(ProjectBoardCardLabels);
+    expect(decode(["a", "b", "c", "d", "e"])).toEqual(["a", "b", "c", "d", "e"]);
+    expect(() => decode(["a", "b", "c", "d", "e", "f"])).toThrow();
+  });
 });
 
 describe("ProjectBoard.listCards", () => {
@@ -178,6 +221,48 @@ describe("ProjectBoard.listCards", () => {
       const board = yield* ProjectBoard.ProjectBoard;
       const missing = yield* board.listCards({ projectId: MISSING_PROJECT }).pipe(Effect.flip);
       expect(missing._tag).toBe("ProjectBoardProjectNotFoundError");
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("ProjectBoard.listAllCards", () => {
+  it.effect("lists cards across all projects ordered by column, position, then card id", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const doneA = yield* board.createCard({
+        projectId: PROJECT,
+        column: "done",
+        title: "Done A",
+      });
+      const todoB = yield* board.createCard({
+        projectId: OTHER_PROJECT,
+        column: "todo",
+        title: "Todo B",
+      });
+      const doingA = yield* board.createCard({
+        projectId: PROJECT,
+        column: "doing",
+        title: "Doing A",
+      });
+      const todoA = yield* board.createCard({
+        projectId: PROJECT,
+        column: "todo",
+        title: "Todo A",
+      });
+      const todoA2 = yield* board.createCard({
+        projectId: PROJECT,
+        column: "todo",
+        title: "Todo A2",
+      });
+
+      const listed = yield* board.listAllCards();
+      const firstTodoIds = [todoB.id, todoA.id].toSorted();
+      expect(listed.cards.map((card) => card.id)).toEqual([
+        ...firstTodoIds,
+        todoA2.id,
+        doingA.id,
+        doneA.id,
+      ]);
     }).pipe(Effect.provide(layer)),
   );
 });
@@ -416,6 +501,81 @@ describe("ProjectBoard.moveCard", () => {
   );
 });
 
+describe("ProjectBoard.moveCardToProject", () => {
+  it.effect("moves a card to the bottom of the same column in the other project", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const [card, stays] = yield* createColumn(board, "doing", ["Move me", "Stays"]);
+      const target = yield* board.createCard({
+        projectId: OTHER_PROJECT,
+        column: "doing",
+        title: "Already there",
+      });
+
+      yield* TestClock.adjust("5 seconds");
+      const moved = yield* board.moveCardToProject({ cardId: card!.id, projectId: OTHER_PROJECT });
+
+      expect(moved).toMatchObject({ projectId: OTHER_PROJECT, column: "doing" });
+      expect(moved.position).toBeGreaterThan(target.position);
+      expect(moved.updatedAt).not.toBe(card!.updatedAt);
+      expect((yield* board.listCards({ projectId: PROJECT })).cards.map((c) => c.id)).toEqual([
+        stays!.id,
+      ]);
+      expect(
+        (yield* board.listCards({ projectId: OTHER_PROJECT })).cards.map((c) => c.title),
+      ).toEqual(["Already there", "Move me"]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("clears a thread link of the old project", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const card = yield* board.createCard({
+        projectId: PROJECT,
+        column: "todo",
+        title: "Linked",
+        threadId: THREAD,
+      });
+
+      const moved = yield* board.moveCardToProject({ cardId: card.id, projectId: OTHER_PROJECT });
+      expect(moved.threadId).toBeNull();
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("leaves a card already in the target project untouched", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const card = yield* board.createCard({
+        projectId: PROJECT,
+        column: "todo",
+        title: "Linked",
+        threadId: THREAD,
+      });
+
+      yield* TestClock.adjust("5 seconds");
+      expect(yield* board.moveCardToProject({ cardId: card.id, projectId: PROJECT })).toEqual(card);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("rejects an unknown card and a missing project", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const card = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "Card" });
+
+      const missingCard = yield* board
+        .moveCardToProject({ cardId: MISSING_CARD, projectId: OTHER_PROJECT })
+        .pipe(Effect.flip);
+      const missingProject = yield* board
+        .moveCardToProject({ cardId: card.id, projectId: MISSING_PROJECT })
+        .pipe(Effect.flip);
+
+      expect(missingCard._tag).toBe("ProjectBoardCardNotFoundError");
+      expect(missingProject._tag).toBe("ProjectBoardProjectNotFoundError");
+      expect((yield* board.listCards({ projectId: PROJECT })).cards).toEqual([card]);
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
 describe("ProjectBoard.deleteCard", () => {
   it.effect("deletes an existing card and fails when deleting a missing card", () =>
     Effect.gen(function* () {
@@ -445,6 +605,45 @@ describe("ProjectBoardCardsRepository schema", () => {
       yield* Layer.build(ProjectBoardCards.layer);
       const rows = yield* sql`SELECT name FROM effect_sql_migrations WHERE migration_id = 128`;
       expect(rows).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
+  );
+
+  it.effect("adds priority and labels columns idempotently to an existing legacy table", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        CREATE TABLE project_board_cards (
+          card_id TEXT PRIMARY KEY,
+          project_id TEXT NOT NULL,
+          column_key TEXT NOT NULL,
+          position REAL NOT NULL,
+          title TEXT NOT NULL,
+          notes TEXT,
+          thread_id TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )
+      `;
+      yield* sql`
+        INSERT INTO project_board_cards (
+          card_id, project_id, column_key, position, title, notes, thread_id, created_at, updated_at
+        )
+        VALUES (
+          'legacy-1', 'project-a', 'todo', 1024, 'Legacy card', NULL, NULL,
+          '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
+        )
+      `;
+
+      yield* Layer.build(ProjectBoardCards.layer);
+      const ctx = yield* Layer.build(ProjectBoardCards.layer);
+      const repo = yield* ProjectBoardCards.ProjectBoardCardsRepository.pipe(Effect.provide(ctx));
+      const all = yield* repo.listAll();
+      expect(all).toHaveLength(1);
+      expect(all[0]).toMatchObject({
+        id: ProjectBoardCardId.make("legacy-1"),
+        priority: "none",
+        labels: [],
+      });
     }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
   );
 });

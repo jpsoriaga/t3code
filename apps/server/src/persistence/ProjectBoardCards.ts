@@ -6,12 +6,15 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import {
+  IsoDateTime,
   ProjectBoardCard,
   ProjectBoardCardId,
+  ProjectBoardCardLabels,
   ProjectBoardCardNotes,
   ProjectBoardCardTitle,
   ProjectBoardColumn,
   ProjectBoardOpenCardCount,
+  ProjectBoardPriority,
   ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -25,6 +28,22 @@ import {
 /** Gap between neighbouring positions, so a card can later be placed between two without renumbering. */
 const POSITION_STEP = 1024;
 
+const CardLabelsJson = Schema.fromJsonString(ProjectBoardCardLabels);
+
+const ProjectBoardCardRow = Schema.Struct({
+  id: ProjectBoardCardId,
+  projectId: ProjectId,
+  column: ProjectBoardColumn,
+  position: Schema.Number,
+  title: ProjectBoardCardTitle,
+  notes: Schema.NullOr(ProjectBoardCardNotes),
+  threadId: Schema.NullOr(ThreadId),
+  priority: ProjectBoardPriority,
+  labels: CardLabelsJson,
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+
 const InsertCardRequest = Schema.Struct({
   id: ProjectBoardCardId,
   projectId: ProjectId,
@@ -32,6 +51,8 @@ const InsertCardRequest = Schema.Struct({
   title: ProjectBoardCardTitle,
   notes: Schema.NullOr(ProjectBoardCardNotes),
   threadId: Schema.NullOr(ThreadId),
+  priority: ProjectBoardPriority,
+  labels: CardLabelsJson,
   createdAt: Schema.String,
 });
 
@@ -40,6 +61,8 @@ const UpdateCardRequest = Schema.Struct({
   title: ProjectBoardCardTitle,
   notes: Schema.NullOr(ProjectBoardCardNotes),
   threadId: Schema.NullOr(ThreadId),
+  priority: ProjectBoardPriority,
+  labels: CardLabelsJson,
   updatedAt: Schema.String,
 });
 
@@ -48,6 +71,12 @@ const MoveCardRequest = Schema.Struct({
   projectId: ProjectId,
   column: ProjectBoardColumn,
   beforeCardId: Schema.NullOr(ProjectBoardCardId),
+  updatedAt: Schema.String,
+});
+
+const MoveCardToProjectRequest = Schema.Struct({
+  cardId: ProjectBoardCardId,
+  projectId: ProjectId,
   updatedAt: Schema.String,
 });
 
@@ -84,6 +113,10 @@ export class ProjectBoardCardsRepository extends Context.Service<
     readonly listByProject: (
       projectId: ProjectId,
     ) => Effect.Effect<ReadonlyArray<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    readonly listAll: () => Effect.Effect<
+      ReadonlyArray<ProjectBoardCard>,
+      ProjectBoardCardsRepositoryError
+    >;
     readonly openCardCounts: () => Effect.Effect<
       ReadonlyArray<ProjectBoardOpenCardCount>,
       ProjectBoardCardsRepositoryError
@@ -104,6 +137,10 @@ export class ProjectBoardCardsRepository extends Context.Service<
      */
     readonly move: (
       input: typeof MoveCardRequest.Type,
+    ) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    /** Moves a card to the bottom of the same column on another project's board, unlinking its thread. */
+    readonly moveToProject: (
+      input: typeof MoveCardToProjectRequest.Type,
     ) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
     readonly delete: (
       cardId: ProjectBoardCardId,
@@ -133,10 +170,26 @@ const ensureSchema = Effect.fn("ProjectBoardCardsRepository.ensureSchema")(funct
       title TEXT NOT NULL,
       notes TEXT,
       thread_id TEXT,
+      priority TEXT NOT NULL DEFAULT 'none',
+      labels TEXT NOT NULL DEFAULT '[]',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )
   `;
+  const tableInfo = yield* sql<{ readonly name: string }>`
+    PRAGMA table_info(project_board_cards)
+  `;
+  const columns = new Set(tableInfo.map((column) => column.name));
+  if (!columns.has("priority")) {
+    yield* sql`
+      ALTER TABLE project_board_cards ADD COLUMN priority TEXT NOT NULL DEFAULT 'none'
+    `;
+  }
+  if (!columns.has("labels")) {
+    yield* sql`
+      ALTER TABLE project_board_cards ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'
+    `;
+  }
   yield* sql`
     CREATE INDEX IF NOT EXISTS project_board_cards_project_column_position_idx
     ON project_board_cards(project_id, column_key, position)
@@ -159,12 +212,13 @@ const make = Effect.gen(function* () {
   const cardColumns = sql`
     card_id AS "id", project_id AS "projectId", column_key AS "column", position AS "position",
     title AS "title", notes AS "notes", thread_id AS "threadId",
+    priority AS "priority", labels AS "labels",
     created_at AS "createdAt", updated_at AS "updatedAt"
   `;
 
   const listByProjectRows = SqlSchema.findAll({
     Request: ProjectId,
-    Result: ProjectBoardCard,
+    Result: ProjectBoardCardRow,
     execute: (projectId) => sql`
       SELECT ${cardColumns}
       FROM project_board_cards
@@ -176,6 +230,23 @@ const make = Effect.gen(function* () {
           ELSE 2
         END,
         position ASC
+    `,
+  });
+
+  const listAllRows = SqlSchema.findAll({
+    Request: Schema.Void,
+    Result: ProjectBoardCardRow,
+    execute: () => sql`
+      SELECT ${cardColumns}
+      FROM project_board_cards
+      ORDER BY
+        CASE column_key
+          WHEN 'todo' THEN 0
+          WHEN 'doing' THEN 1
+          ELSE 2
+        END,
+        position ASC,
+        card_id ASC
     `,
   });
 
@@ -192,7 +263,7 @@ const make = Effect.gen(function* () {
 
   const getRow = SqlSchema.findOneOption({
     Request: ProjectBoardCardId,
-    Result: ProjectBoardCard,
+    Result: ProjectBoardCardRow,
     execute: (cardId) => sql`
       SELECT ${cardColumns}
       FROM project_board_cards
@@ -202,10 +273,10 @@ const make = Effect.gen(function* () {
 
   const insertRow = SqlSchema.findOne({
     Request: InsertCardRequest,
-    Result: ProjectBoardCard,
+    Result: ProjectBoardCardRow,
     execute: (card) => sql`
       INSERT INTO project_board_cards (
-        card_id, project_id, column_key, position, title, notes, thread_id, created_at, updated_at
+        card_id, project_id, column_key, position, title, notes, thread_id, priority, labels, created_at, updated_at
       )
       VALUES (
         ${card.id}, ${card.projectId}, ${card.column},
@@ -214,7 +285,7 @@ const make = Effect.gen(function* () {
           FROM project_board_cards
           WHERE project_id = ${card.projectId} AND column_key = ${card.column}
         ),
-        ${card.title}, ${card.notes}, ${card.threadId}, ${card.createdAt}, ${card.createdAt}
+        ${card.title}, ${card.notes}, ${card.threadId}, ${card.priority}, ${card.labels}, ${card.createdAt}, ${card.createdAt}
       )
       RETURNING ${cardColumns}
     `,
@@ -222,13 +293,15 @@ const make = Effect.gen(function* () {
 
   const updateRow = SqlSchema.findOneOption({
     Request: UpdateCardRequest,
-    Result: ProjectBoardCard,
+    Result: ProjectBoardCardRow,
     execute: (card) => sql`
       UPDATE project_board_cards
       SET
         title = ${card.title},
         notes = ${card.notes},
         thread_id = ${card.threadId},
+        priority = ${card.priority},
+        labels = ${card.labels},
         updated_at = ${card.updatedAt}
       WHERE card_id = ${card.cardId}
       RETURNING ${cardColumns}
@@ -248,7 +321,7 @@ const make = Effect.gen(function* () {
 
   const placeRow = SqlSchema.findOneOption({
     Request: PlaceCardRequest,
-    Result: ProjectBoardCard,
+    Result: ProjectBoardCardRow,
     execute: (card) => sql`
       UPDATE project_board_cards
       SET column_key = ${card.column}, position = ${card.position}, updated_at = ${card.updatedAt}
@@ -301,6 +374,26 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const moveToProjectRow = SqlSchema.findOneOption({
+    Request: MoveCardToProjectRequest,
+    Result: ProjectBoardCardRow,
+    execute: (card) => sql`
+      UPDATE project_board_cards
+      SET
+        project_id = ${card.projectId},
+        thread_id = NULL,
+        position = (
+          SELECT COALESCE(MAX(target.position), 0) + ${POSITION_STEP}
+          FROM project_board_cards AS target
+          WHERE target.project_id = ${card.projectId}
+            AND target.column_key = project_board_cards.column_key
+        ),
+        updated_at = ${card.updatedAt}
+      WHERE card_id = ${card.cardId}
+      RETURNING ${cardColumns}
+    `,
+  });
+
   const deleteRow = SqlSchema.findOneOption({
     Request: ProjectBoardCardId,
     Result: DeletedCardRow,
@@ -317,6 +410,12 @@ const make = Effect.gen(function* () {
         return yield* listByProjectRows(projectId);
       },
       Effect.mapError(toSqlOrDecodeError("listByProject")),
+    ),
+    listAll: Effect.fn("ProjectBoardCardsRepository.listAll")(
+      function* () {
+        return yield* listAllRows(undefined);
+      },
+      Effect.mapError(toSqlOrDecodeError("listAll")),
     ),
     openCardCounts: Effect.fn("ProjectBoardCardsRepository.openCardCounts")(
       function* () {
@@ -347,6 +446,12 @@ const make = Effect.gen(function* () {
         return yield* sql.withTransaction(moveInTransaction(input));
       },
       Effect.mapError(toSqlOrDecodeError("move")),
+    ),
+    moveToProject: Effect.fn("ProjectBoardCardsRepository.moveToProject")(
+      function* (input) {
+        return yield* moveToProjectRow(input);
+      },
+      Effect.mapError(toSqlOrDecodeError("moveToProject")),
     ),
     delete: Effect.fn("ProjectBoardCardsRepository.delete")(
       function* (cardId) {

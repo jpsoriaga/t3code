@@ -1850,6 +1850,23 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  const allBoardsEnvironmentId = contextualProjectRef?.environmentId ?? primaryEnvironmentId;
+  if (allBoardsEnvironmentId !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "action:all-boards",
+      searchTerms: ["board", "boards", "kanban", "cards", "all", "projects"],
+      title: gt`Open all boards`,
+      icon: <KanbanIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({
+          to: "/board/$environmentId",
+          params: { environmentId: allBoardsEnvironmentId },
+        });
+      },
+    });
+  }
+
   if (contextualProjectRef !== null) {
     actionItems.push({
       kind: "action",

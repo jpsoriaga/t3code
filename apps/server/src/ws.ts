@@ -3349,10 +3349,13 @@ export const layerWsRpc = (
           taskFolders.find(input.worktreePath).pipe(Effect.map((taskFolder) => ({ taskFolder }))),
         [WS_METHODS.workspaceAddTaskFolderRepository]: (input) => taskFolders.addRepository(input),
         [WS_METHODS.projectBoardListCards]: (input) => projectBoard.listCards(input),
+        [WS_METHODS.projectBoardListAllCards]: () => projectBoard.listAllCards(),
         [WS_METHODS.projectBoardOpenCardCounts]: () => projectBoard.openCardCounts(),
         [WS_METHODS.projectBoardCreateCard]: (input) => projectBoard.createCard(input),
         [WS_METHODS.projectBoardUpdateCard]: (input) => projectBoard.updateCard(input),
         [WS_METHODS.projectBoardMoveCard]: (input) => projectBoard.moveCard(input),
+        [WS_METHODS.projectBoardMoveCardToProject]: (input) =>
+          projectBoard.moveCardToProject(input),
         [WS_METHODS.projectBoardDeleteCard]: (input) => projectBoard.deleteCard(input),
         [WS_METHODS.workspaceLayoutCommands]: (input) =>
           taskFolders.layoutCommands(input.projectId),
