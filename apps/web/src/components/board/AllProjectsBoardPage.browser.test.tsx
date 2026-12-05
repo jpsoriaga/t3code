@@ -51,6 +51,8 @@ const mockState = vi.hoisted(() => ({
   pendingProjectMovesAtom: null as unknown as Atom.Atom<
     ReadonlyArray<PendingProjectBoardProjectMove>
   >,
+  createCard: vi.fn(async (_args: unknown) => ({ _tag: "Success" as const, value: undefined })),
+  createCardToken: null as unknown,
 }));
 
 vi.mock("~/state/entities", () => ({
@@ -89,21 +91,28 @@ vi.mock("~/state/query", () => ({
 vi.mock("~/state/projectBoard", async () => {
   const { Atom: EffectAtom } = await import("effect/reactivity");
   const allow = EffectAtom.make(true);
+  const createCard = { permissionAtom: () => allow };
+  mockState.createCardToken = createCard;
   return {
     projectBoardEnvironment: {
       allCards: () => ({}),
       pendingMoves: () => mockState.pendingMovesAtom,
       pendingProjectMoves: () => mockState.pendingProjectMovesAtom,
+      createCard,
       updateCard: { permissionAtom: () => allow },
       moveCard: { permissionAtom: () => allow },
       moveCardToProject: { permissionAtom: () => allow },
+      linkStartedThread: { permissionAtom: () => allow },
       deleteCard: { permissionAtom: () => allow },
     },
   };
 });
 
 vi.mock("~/state/use-atom-command", () => ({
-  useAtomCommand: () => vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
+  useAtomCommand: (command: unknown) =>
+    command === mockState.createCardToken
+      ? mockState.createCard
+      : vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
 }));
 
 function makeCard(
@@ -120,6 +129,9 @@ function makeCard(
     position: 1024,
     title,
     notes: null,
+    prompt: null,
+    threadLinkedAt: null,
+    reviewedAt: null,
     threadId: null,
     priority: "none",
     labels,
@@ -131,7 +143,9 @@ function makeCard(
 function setup(cards: ReadonlyArray<ProjectBoardCard>) {
   window.localStorage.removeItem(`t3code:board-project-filter:${ENVIRONMENT_ID}`);
   window.localStorage.removeItem(`t3code:board-label-filter:${ENVIRONMENT_ID}`);
+  window.localStorage.removeItem("t3code:board-all-projects-last-project:v1");
   mockState.cards = cards;
+  mockState.createCard.mockClear();
   mockState.pendingMovesAtom = Atom.make<ReadonlyArray<PendingProjectBoardMove>>([]);
   mockState.pendingProjectMovesAtom = Atom.make<ReadonlyArray<PendingProjectBoardProjectMove>>([]);
   const registry = AtomRegistry.make();
@@ -191,5 +205,43 @@ describe("AllProjectsBoardPage", () => {
 
     await expect.element(screen.getByText("Beta API")).toBeVisible();
     await expect.element(screen.getByText("Alpha UI")).not.toBeInTheDocument();
+  });
+
+  it("shows the project picker in the create dialog and creates a card in the chosen project", async () => {
+    using fixture = setup([makeCard("a", "Alpha UI", PROJECT_A, "todo", ["Frontend"])]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <AllProjectsBoardPage environmentId={ENVIRONMENT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}` },
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Add card" }).first());
+    const projectInput = page.getByRole("combobox", { name: "Project" });
+    await expect.element(projectInput).toBeVisible();
+    await expect.element(projectInput).toHaveValue("Alpha App");
+
+    await userEvent.click(projectInput);
+    await userEvent.click(page.getByRole("option", { name: "Beta Service" }));
+    await userEvent.type(page.getByLabelText("Title"), "Add health endpoint{Enter}");
+
+    await vi.waitFor(() => {
+      expect(mockState.createCard).toHaveBeenCalledWith({
+        environmentId: ENVIRONMENT_ID,
+        input: {
+          projectId: PROJECT_B,
+          column: "todo",
+          title: "Add health endpoint",
+          notes: null,
+          prompt: null,
+          threadId: null,
+          priority: "none",
+          labels: [],
+        },
+      });
+    });
   });
 });

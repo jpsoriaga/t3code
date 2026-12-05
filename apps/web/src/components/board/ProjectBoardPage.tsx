@@ -15,7 +15,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
-import { CircleAlertIcon, KanbanIcon, PlusIcon } from "lucide-react";
+import { CircleAlertIcon, KanbanIcon, LayoutGridIcon, PlusIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
@@ -36,6 +36,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "~/components/ui/empty";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { toastManager } from "~/components/ui/toast";
 import { isElectron } from "~/env";
@@ -51,16 +52,20 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { ProjectBoardCardDialog, type ProjectBoardCardDraft } from "./ProjectBoardCardDialog";
 import type { ProjectBoardLinkedThread } from "./ProjectBoardCardItem";
+import { isBoardLinkedThreadReadyToReview } from "./boardPreferences";
 import {
   BoardMultiSelectFilter,
+  BoardReadyToReviewBadge,
   collectBoardLabels,
   commandErrorMessage,
   filterCardsByLabels,
   ProjectBoardColumnsView,
   ProjectBoardDeleteDialog,
   ProjectBoardSkeleton,
+  useReviewBoardCard,
   useSaveBoardCard,
 } from "./ProjectBoardShared";
+import { useStartBoardCardThread } from "./useStartBoardCardThread";
 
 type DialogState =
   | { readonly mode: "create"; readonly column: ProjectBoardColumn }
@@ -154,8 +159,25 @@ export function ProjectBoardPage(props: {
 
   const createCard = useAtomCommand(projectBoardEnvironment.createCard);
   const saveCard = useSaveBoardCard(environmentId);
+  const { markReviewed, markDone } = useReviewBoardCard(environmentId);
   const moveCard = useAtomCommand(projectBoardEnvironment.moveCard);
   const deleteCard = useAtomCommand(projectBoardEnvironment.deleteCard);
+  const canStartThread = useAtomValue(
+    projectBoardEnvironment.linkStartedThread.permissionAtom(environmentId),
+  );
+  const startThread = useStartBoardCardThread(environmentId);
+
+  const readyCount = committedCards.reduce(
+    (total, card) =>
+      total +
+      (isBoardLinkedThreadReadyToReview(
+        card,
+        card.threadId !== null ? (liveThreadsById.get(card.threadId) ?? null) : null,
+      )
+        ? 1
+        : 0),
+    0,
+  );
 
   const [dialogState, setDialogState] = useState<DialogState | null>(null);
   const [dialogSession, setDialogSession] = useState(0);
@@ -253,6 +275,7 @@ export function ProjectBoardPage(props: {
           column: dialogState.column,
           title: draft.title,
           notes: draft.notes,
+          prompt: draft.prompt,
           threadId: draft.threadId,
           priority: draft.priority,
           labels: draft.labels,
@@ -324,8 +347,11 @@ export function ProjectBoardPage(props: {
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
         <WorkspacePageHeader electron={isElectron} className="relative bg-background">
-          <WorkspaceBreadcrumb ariaLabel={gt`Board breadcrumb`}>
-            <WorkspaceBreadcrumbItem>
+          <WorkspaceBreadcrumb
+            ariaLabel={gt`Board breadcrumb`}
+            className="min-w-0 flex-1 overflow-clip [overflow-clip-margin:2px]"
+          >
+            <WorkspaceBreadcrumbItem className="shrink">
               <span className="inline-flex min-w-0 items-center gap-2">
                 {project ? <ProjectFavicon project={project} className="size-4 shrink-0" /> : null}
                 <span className="truncate">{projectName}</span>
@@ -338,15 +364,24 @@ export function ProjectBoardPage(props: {
               </h1>
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
-          <div className="min-w-0 flex-1" />
-          <div className="flex items-center gap-1.5 [-webkit-app-region:no-drag]">
-            <Button
-              size="xs"
-              variant="ghost-muted"
-              render={<Link to="/board/$environmentId" params={{ environmentId }} />}
+          <div className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]">
+            <BoardReadyToReviewBadge count={readyCount} />
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  aria-label={gt`All projects`}
+                  render={<Link to="/board/$environmentId" params={{ environmentId }} />}
+                />
+              }
+              label={gt`All projects`}
             >
-              <T>All projects</T>
-            </Button>
+              <LayoutGridIcon aria-hidden />
+              <span className="hidden sm:inline">
+                <T>All projects</T>
+              </span>
+            </SharedTooltipTrigger>
             {committedCards.length > 0 ? (
               <BoardMultiSelectFilter
                 icon="label"
@@ -359,10 +394,22 @@ export function ProjectBoardPage(props: {
               />
             ) : null}
             {canCreate && committedCards.length > 0 ? (
-              <Button size="xs" variant="outline" onClick={() => openCreateDialog("todo")}>
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    aria-label={gt`Add card`}
+                    onClick={() => openCreateDialog("todo")}
+                  />
+                }
+                label={gt`Add card`}
+              >
                 <PlusIcon aria-hidden />
-                <T>Add card</T>
-              </Button>
+                <span className="hidden sm:inline">
+                  <T>Add card</T>
+                </span>
+              </SharedTooltipTrigger>
             ) : null}
           </div>
         </WorkspacePageHeader>
@@ -430,6 +477,9 @@ export function ProjectBoardPage(props: {
                 void handleMoveCard(card, placement.column, placement.beforeCardId)
               }
               onDelete={setDeletingCard}
+              onStartThread={canStartThread ? (card) => void startThread(card) : undefined}
+              onMarkReviewed={(card) => void markReviewed(card)}
+              onMarkDone={(card) => void markDone(card)}
             />
           )}
         </div>

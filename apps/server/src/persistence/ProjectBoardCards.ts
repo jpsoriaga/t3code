@@ -11,6 +11,7 @@ import {
   ProjectBoardCardId,
   ProjectBoardCardLabels,
   ProjectBoardCardNotes,
+  ProjectBoardCardPrompt,
   ProjectBoardCardTitle,
   ProjectBoardColumn,
   ProjectBoardOpenCardCount,
@@ -37,7 +38,10 @@ const ProjectBoardCardRow = Schema.Struct({
   position: Schema.Number,
   title: ProjectBoardCardTitle,
   notes: Schema.NullOr(ProjectBoardCardNotes),
+  prompt: Schema.NullOr(ProjectBoardCardPrompt),
   threadId: Schema.NullOr(ThreadId),
+  threadLinkedAt: Schema.NullOr(IsoDateTime),
+  reviewedAt: Schema.NullOr(IsoDateTime),
   priority: ProjectBoardPriority,
   labels: CardLabelsJson,
   createdAt: IsoDateTime,
@@ -50,6 +54,7 @@ const InsertCardRequest = Schema.Struct({
   column: ProjectBoardColumn,
   title: ProjectBoardCardTitle,
   notes: Schema.NullOr(ProjectBoardCardNotes),
+  prompt: Schema.NullOr(ProjectBoardCardPrompt),
   threadId: Schema.NullOr(ThreadId),
   priority: ProjectBoardPriority,
   labels: CardLabelsJson,
@@ -60,7 +65,10 @@ const UpdateCardRequest = Schema.Struct({
   cardId: ProjectBoardCardId,
   title: ProjectBoardCardTitle,
   notes: Schema.NullOr(ProjectBoardCardNotes),
+  prompt: Schema.NullOr(ProjectBoardCardPrompt),
   threadId: Schema.NullOr(ThreadId),
+  threadLinkedAt: Schema.NullOr(Schema.String),
+  reviewedAt: Schema.NullOr(Schema.String),
   priority: ProjectBoardPriority,
   labels: CardLabelsJson,
   updatedAt: Schema.String,
@@ -77,6 +85,12 @@ const MoveCardRequest = Schema.Struct({
 const MoveCardToProjectRequest = Schema.Struct({
   cardId: ProjectBoardCardId,
   projectId: ProjectId,
+  updatedAt: Schema.String,
+});
+
+const LinkStartedThreadRequest = Schema.Struct({
+  cardId: ProjectBoardCardId,
+  threadId: ThreadId,
   updatedAt: Schema.String,
 });
 
@@ -138,6 +152,10 @@ export class ProjectBoardCardsRepository extends Context.Service<
     readonly move: (
       input: typeof MoveCardRequest.Type,
     ) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    /** Links a just-started thread and moves the card to the bottom of Doing. */
+    readonly linkStartedThread: (
+      input: typeof LinkStartedThreadRequest.Type,
+    ) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
     /** Moves a card to the bottom of the same column on another project's board, unlinking its thread. */
     readonly moveToProject: (
       input: typeof MoveCardToProjectRequest.Type,
@@ -169,7 +187,10 @@ const ensureSchema = Effect.fn("ProjectBoardCardsRepository.ensureSchema")(funct
       position REAL NOT NULL,
       title TEXT NOT NULL,
       notes TEXT,
+      prompt TEXT,
       thread_id TEXT,
+      thread_linked_at TEXT,
+      reviewed_at TEXT,
       priority TEXT NOT NULL DEFAULT 'none',
       labels TEXT NOT NULL DEFAULT '[]',
       created_at TEXT NOT NULL,
@@ -189,6 +210,19 @@ const ensureSchema = Effect.fn("ProjectBoardCardsRepository.ensureSchema")(funct
     yield* sql`
       ALTER TABLE project_board_cards ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'
     `;
+  }
+  if (!columns.has("prompt")) {
+    yield* sql`ALTER TABLE project_board_cards ADD COLUMN prompt TEXT`;
+  }
+  if (!columns.has("thread_linked_at")) {
+    yield* sql`ALTER TABLE project_board_cards ADD COLUMN thread_linked_at TEXT`;
+    // Cards linked before this column existed count as linked when last edited.
+    yield* sql`
+      UPDATE project_board_cards SET thread_linked_at = updated_at WHERE thread_id IS NOT NULL
+    `;
+  }
+  if (!columns.has("reviewed_at")) {
+    yield* sql`ALTER TABLE project_board_cards ADD COLUMN reviewed_at TEXT`;
   }
   yield* sql`
     CREATE INDEX IF NOT EXISTS project_board_cards_project_column_position_idx
@@ -211,7 +245,8 @@ const make = Effect.gen(function* () {
 
   const cardColumns = sql`
     card_id AS "id", project_id AS "projectId", column_key AS "column", position AS "position",
-    title AS "title", notes AS "notes", thread_id AS "threadId",
+    title AS "title", notes AS "notes", prompt AS "prompt", thread_id AS "threadId",
+    thread_linked_at AS "threadLinkedAt", reviewed_at AS "reviewedAt",
     priority AS "priority", labels AS "labels",
     created_at AS "createdAt", updated_at AS "updatedAt"
   `;
@@ -276,7 +311,8 @@ const make = Effect.gen(function* () {
     Result: ProjectBoardCardRow,
     execute: (card) => sql`
       INSERT INTO project_board_cards (
-        card_id, project_id, column_key, position, title, notes, thread_id, priority, labels, created_at, updated_at
+        card_id, project_id, column_key, position, title, notes, prompt, thread_id, thread_linked_at,
+        priority, labels, created_at, updated_at
       )
       VALUES (
         ${card.id}, ${card.projectId}, ${card.column},
@@ -285,7 +321,9 @@ const make = Effect.gen(function* () {
           FROM project_board_cards
           WHERE project_id = ${card.projectId} AND column_key = ${card.column}
         ),
-        ${card.title}, ${card.notes}, ${card.threadId}, ${card.priority}, ${card.labels}, ${card.createdAt}, ${card.createdAt}
+        ${card.title}, ${card.notes}, ${card.prompt}, ${card.threadId},
+        ${card.threadId === null ? null : card.createdAt},
+        ${card.priority}, ${card.labels}, ${card.createdAt}, ${card.createdAt}
       )
       RETURNING ${cardColumns}
     `,
@@ -299,7 +337,10 @@ const make = Effect.gen(function* () {
       SET
         title = ${card.title},
         notes = ${card.notes},
+        prompt = ${card.prompt},
         thread_id = ${card.threadId},
+        thread_linked_at = ${card.threadLinkedAt},
+        reviewed_at = ${card.reviewedAt},
         priority = ${card.priority},
         labels = ${card.labels},
         updated_at = ${card.updatedAt}
@@ -382,11 +423,34 @@ const make = Effect.gen(function* () {
       SET
         project_id = ${card.projectId},
         thread_id = NULL,
+        thread_linked_at = NULL,
         position = (
           SELECT COALESCE(MAX(target.position), 0) + ${POSITION_STEP}
           FROM project_board_cards AS target
           WHERE target.project_id = ${card.projectId}
             AND target.column_key = project_board_cards.column_key
+        ),
+        updated_at = ${card.updatedAt}
+      WHERE card_id = ${card.cardId}
+      RETURNING ${cardColumns}
+    `,
+  });
+
+  const linkStartedThreadRow = SqlSchema.findOneOption({
+    Request: LinkStartedThreadRequest,
+    Result: ProjectBoardCardRow,
+    execute: (card) => sql`
+      UPDATE project_board_cards
+      SET
+        thread_id = ${card.threadId},
+        thread_linked_at = ${card.updatedAt},
+        column_key = 'doing',
+        position = (
+          SELECT COALESCE(MAX(target.position), 0) + ${POSITION_STEP}
+          FROM project_board_cards AS target
+          WHERE target.project_id = project_board_cards.project_id
+            AND target.column_key = 'doing'
+            AND target.card_id <> project_board_cards.card_id
         ),
         updated_at = ${card.updatedAt}
       WHERE card_id = ${card.cardId}
@@ -452,6 +516,12 @@ const make = Effect.gen(function* () {
         return yield* moveToProjectRow(input);
       },
       Effect.mapError(toSqlOrDecodeError("moveToProject")),
+    ),
+    linkStartedThread: Effect.fn("ProjectBoardCardsRepository.linkStartedThread")(
+      function* (input) {
+        return yield* linkStartedThreadRow(input);
+      },
+      Effect.mapError(toSqlOrDecodeError("linkStartedThread")),
     ),
     delete: Effect.fn("ProjectBoardCardsRepository.delete")(
       function* (cardId) {

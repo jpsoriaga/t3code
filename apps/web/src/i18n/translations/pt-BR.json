@@ -6460,6 +6460,7 @@
   "6e63446be265174c": "Abrir issues",
   "5f8b58f09ec0e44f": "Abrir todos os quadros",
   "2e36dabba90ee918": "Abrir quadro do projeto",
+  "b866e1959757991e": "Adicionar thread atual ao quadro",
   "c239ef746faef305": "Usar o T3 Code em outro app (MCP)",
   "c4a57796810f295b": "Abrir workflows",
   "cb786d50180baabf": "Abrir uso",
@@ -7671,16 +7672,6 @@
   "2a75a0477e58f02c": ["Projetos: ", ["projects"]],
   "985e9f1dac7c604e": "Pesquisar projetos",
   "c5411f9b4e5753a8": "Pesquisar projetos...",
-  "acaeac3ff3ae3f0f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " cartão aberto"],
-        "other": [["count"], " cartões abertos"]
-      }
-    ]
-  ],
   "a39800db88f2d5c6": ["Configurações do projeto ", ["project"]],
   "67869bdb794465ef": "Resultados da pesquisa de threads",
   "234faf7d865dd9e7": "Não foi possível pesquisar nas mensagens das threads",
@@ -9137,15 +9128,21 @@
   "984c25ffcae69300": "Adicionar backend",
   "08570ee0982df89d": "Pareando...",
   "3bbae7c96b6cbfc3": "Abrir app",
-  "46a23a5e6669798b": "Não foi possível atualizar o cartão",
-  "f6ce90371707494d": "Falha ao atualizar o cartão.",
+  "36c6b393cbe7d3fc": "Já está no quadro",
+  "898123df35e92d3e": "Adicionar ao quadro",
+  "6caffd6b04590b91": ["Adicionar ao quadro (", ["column"], ")"],
+  "775a80ceff6ef3ad": "Escolher coluna do quadro",
+  "47368d3ac3e0ddc9": "Não foi possível adicionar o cartão",
+  "eb4f49bc4490fa74": "Falha ao adicionar o cartão.",
   "3e7c66b9f389de7d": "Não foi possível mover o cartão",
   "d0d2b6deb4850832": "Falha ao mover o cartão.",
   "7d8013af4cb7c980": "Não foi possível excluir o cartão",
   "0b8d92649bb27031": "Falha ao excluir o cartão.",
   "a14cd05459c6a7aa": "Navegação estrutural do quadro",
   "92e0c20d16914811": "Rótulos",
+  "b05931f157569956": "Adicionar cartão",
   "14743fafa86e5729": "Todos os quadros",
+  "5c78ae20b9d5aedf": "Adicionar cartão",
   "1d716405b9369793": "Não foi possível carregar o quadro",
   "9bbecec926c3b695": "Tentar novamente",
   "f798950d48d715f9": "Nenhum cartão ainda",
@@ -9155,6 +9152,7 @@
   "f00d7aef855de9f8": [["title"], " (arquivado)"],
   "e0fee468937fdb90": "O que precisa ser feito?",
   "4a237283f0ff41e7": "Detalhes opcionais ou contexto",
+  "3ca896dc7d505417": "A primeira mensagem enviada por uma thread iniciada a partir deste cartão",
   "a4627c1533e29c7d": "Prioridade",
   "c363d5f79223d724": ["Remover etiqueta ", ["label"]],
   "ca1a08cd631d9a05": "Máximo de 5 etiquetas",
@@ -9170,6 +9168,7 @@
   "1bc7a3f48ce7a85b": "Editar cartão",
   "3ac8ed47fe50bd34": "Título",
   "2f4ef70d15027bb0": "Notas",
+  "3c6e7b02cb4c62de": "Prompt",
   "db89367b182189de": "Prioridade",
   "166e4903e8ae7b37": "Rótulos",
   "80d58a3fd4e4212a": "Projeto",
@@ -9184,20 +9183,51 @@
   ],
   "fa2b2231479fe84d": "Tópico vinculado",
   "82d19e72f239570e": "Nenhum tópico correspondente",
-  "5c78ae20b9d5aedf": "Adicionar cartão",
+  "c8a6233e587d0600": "Prompt copiado",
+  "f6c3c59aa9508c49": "Não foi possível copiar o prompt",
   "0af718cc5f192bb4": "Inativo",
   "6b0458faf9a0a39a": "Em execução",
   "281abb40310e90ac": "Aguardando entrada",
   "7486307de17363eb": "Com erro",
   "83d6fe90e4598809": ["Ações do cartão para ", ["title"]],
+  "3ab9e37b9411f0dc": "Marcar como revisado",
+  "a881f20ee1d07f09": "Marcar como concluído",
+  "5f40059a9d7e2d68": "Concluído",
+  "9271f6464e102e5a": "Iniciar thread",
+  "69cbfb1272fdab0f": "Copiar prompt",
+  "a8a44fa2fe5e6d52": ["Mover cartão ", ["title"]],
+  "b7e516bfb83821e4": "Mover para",
+  "989b1deb920c1f70": "Marcar como revisado",
+  "b43a403f5c345ba1": "Concluído",
+  "ff6c392262a3629b": "Iniciar thread",
+  "7943a27613e9c822": "Copiar prompt",
   "f5b66c481aa3e4df": "Editar",
   "78253300f9f94d2b": "Mover para",
   "aba29e77e52bca46": "Excluir",
-  "47368d3ac3e0ddc9": "Não foi possível adicionar o cartão",
-  "eb4f49bc4490fa74": "Falha ao adicionar o cartão.",
+  "739ddc8af3f10901": "Pronto para revisão",
+  "23a8bc6d282c6b72": [
+    "atualizado ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "4fc9e27415880cc4": "Quadro",
   "9eda62107551fc6d": "Todos os projetos",
   "aa13605b98ce4582": "Acompanhe o trabalho pendente deste projeto.",
+  "46a23a5e6669798b": "Não foi possível atualizar o cartão",
+  "f6ce90371707494d": "Falha ao atualizar o cartão.",
+  "cc1db013c74c5606": "Não foi possível marcar o cartão como revisado",
+  "e04dc7ddd1312199": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " pronto para revisão"],
+        "other": [["count"], " prontos para revisão"]
+      }
+    ]
+  ],
   "6cb18c6792a92084": ["Adicionar cartão em ", ["column"]],
   "59467bce3c2d771e": ["Cartão ", ["title"], " selecionado"],
   "cd87b569264f704f": "Cartão selecionado",
@@ -9216,6 +9246,73 @@
     },
     " do quadro."
   ],
+  "c854116a8e353184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " cartão aberto"],
+        "other": [["count"], " cartões abertos"]
+      }
+    ],
+    " · ",
+    [
+      "readyCount",
+      "plural",
+      {
+        "one": [["readyCount"], " pronto para revisão"],
+        "other": [["readyCount"], " prontos para revisão"]
+      }
+    ]
+  ],
+  "acaeac3ff3ae3f0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " cartão aberto"],
+        "other": [["count"], " cartões abertos"]
+      }
+    ]
+  ],
+  "2957bf719c599d45": [
+    "Abrir quadro · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " cartão aberto"],
+        "other": [["count"], " cartões abertos"]
+      }
+    ],
+    " · ",
+    [
+      "readyCount",
+      "plural",
+      {
+        "one": [["readyCount"], " pronto para revisão"],
+        "other": [["readyCount"], " prontos para revisão"]
+      }
+    ]
+  ],
+  "315298178763c6f8": [
+    "Abrir quadro · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " cartão aberto"],
+        "other": [["count"], " cartões abertos"]
+      }
+    ]
+  ],
+  "5e445ab5133913fd": [
+    "Abrir quadro de ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "99398ee643acc478": "A fazer",
   "b23ea4176eda616b": "Em andamento",
   "7f2fab557c25a6da": "Concluído",
@@ -9223,6 +9320,10 @@
   "b7ef9f0200d20db5": "Baixa",
   "e738020d366495de": "Média",
   "1278b2564e8de063": "Alta",
+  "eedfcd52c396c4ca": "Não foi possível adicionar ao quadro",
+  "c04c905fecfdcca5": "Adicionado ao quadro",
+  "170a65c89426fe11": "Não foi possível iniciar a thread",
+  "dacc56475282c993": "A thread foi iniciada, mas o cartão não pôde ser vinculado",
   "4ece402ab42212cd": [["seconds"], "s"],
   "8e4c1631604e90ae": [["minutes"], "min ", ["seconds"], "s"],
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "min"],
@@ -11365,7 +11466,6 @@
   "39ca71ea767d048c": "A API da área de transferência não está disponível ao copiar a mensagem com falha.",
   "9c010b165435c01c": "Falha ao copiar a mensagem com falha para a área de transferência.",
   "ae723392915714b5": "Falha na tarefa em segundo plano",
-  "170a65c89426fe11": "Não foi possível iniciar a thread",
   "c88afa0588d3f7a7": "Abrir rascunho",
   "5df7a0256a6d139b": "Restaure este prompt depois que a pergunta do agente for respondida.",
   "5608ecc50b01947d": "Máquinas guardadas não podem ir em uma resposta",
@@ -21077,13 +21177,6 @@
   "47b0ec14afc8d78e": ", falhou",
   "d65c42826207b5ea": ", pronto",
   "ed6d7d499e49f776": ", trabalhando",
-  "5e445ab5133913fd": [
-    "Abrir quadro de ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "e2d530b6975f1016": "Dispensar aviso de atualização do provedor",
   "3cef7762c22f5fb1": "Dispensar até o status do provedor mudar",
   "689aaab6a2ebc383": ["Nova thread (", ["shortcut"], ")"],

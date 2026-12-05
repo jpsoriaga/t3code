@@ -127,7 +127,9 @@ import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
+import { projectBoardEnvironment } from "../state/projectBoard";
 import { projectEnvironment } from "../state/projects";
+import { useAddThreadToBoard } from "./board/useAddThreadToBoard";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { threadEnvironment } from "../state/threads";
@@ -561,6 +563,12 @@ function OpenCommandPaletteDialog(props: {
   const canShareActiveThreadWithGuest = useAtomValue(
     canShareWithGuestAtom(activeThread?.environmentId ?? ("" as EnvironmentId)),
   );
+  const canAddActiveThreadToBoard = useAtomValue(
+    projectBoardEnvironment.createCard.permissionAtom(
+      activeThread?.environmentId ?? ("" as EnvironmentId),
+    ),
+  );
+  const { addThreadToBoard } = useAddThreadToBoard();
   const activeThreadReferenceCopyTarget =
     referenceThreadRef === null || (pathname === "/pull-requests" && !openPanelPullRequestUrl)
       ? null
@@ -1881,6 +1889,23 @@ function OpenCommandPaletteDialog(props: {
             environmentId: contextualProjectRef.environmentId,
             projectId: contextualProjectRef.projectId,
           },
+        });
+      },
+    });
+  }
+
+  if (activeThread && canAddActiveThreadToBoard) {
+    actionItems.push({
+      kind: "action",
+      value: "action:add-current-thread-to-board",
+      searchTerms: ["board", "kanban", "card", "add", "thread", "todo", "doing"],
+      title: gt`Add current thread to board`,
+      icon: <KanbanIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await addThreadToBoard(activeThread.environmentId, {
+          id: activeThread.id,
+          projectId: activeThread.projectId,
+          title: activeThread.title,
         });
       },
     });

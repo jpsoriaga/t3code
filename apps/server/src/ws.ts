@@ -3356,6 +3356,8 @@ export const layerWsRpc = (
         [WS_METHODS.projectBoardMoveCard]: (input) => projectBoard.moveCard(input),
         [WS_METHODS.projectBoardMoveCardToProject]: (input) =>
           projectBoard.moveCardToProject(input),
+        [WS_METHODS.projectBoardLinkStartedThread]: (input) =>
+          projectBoard.linkStartedThread(input),
         [WS_METHODS.projectBoardDeleteCard]: (input) => projectBoard.deleteCard(input),
         [WS_METHODS.workspaceLayoutCommands]: (input) =>
           taskFolders.layoutCommands(input.projectId),

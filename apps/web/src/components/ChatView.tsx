@@ -192,6 +192,7 @@ import { DEFAULT_INTERACTION_MODE, type ChatMessage } from "../types";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { useTheme } from "../hooks/useTheme";
 import { copyThreadReference } from "../lib/copyThreadReference";
+import { peekDraftAutoSend, takeDraftAutoSend } from "../lib/draftAutoSend";
 import { subscribeSnapShotComposerFocus } from "../lib/desktopSnapShot";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { FileMetadataThreadProvider } from "../hooks/FileMetadataThreadProvider";
@@ -3502,6 +3503,40 @@ export default function ChatView(props: ChatViewProps) {
     setDraftThreadContext,
     workLocallyResendReady,
   ]);
+
+  const armedAutoSendPrompt = peekDraftAutoSend(draftId)?.prompt ?? null;
+  const autoSendPromptLoaded = useComposerDraftStore(
+    (store) =>
+      draftId !== null &&
+      armedAutoSendPrompt !== null &&
+      store.getComposerDraft(draftId)?.prompt === armedAutoSendPrompt,
+  );
+  const draftAutoSendReady =
+    autoSendPromptLoaded &&
+    isLocalDraftThread &&
+    !isSendBusy &&
+    !isRevertingCheckpoint &&
+    !threadDetailLoading &&
+    clientSettingsHydrated &&
+    !needsLoadBalancing &&
+    !activeEnvironmentUnavailable &&
+    !activePendingUserInput &&
+    !feedbackUploading;
+  const sendArmedDraft = () => {
+    if (draftId === null || promptRef.current !== armedAutoSendPrompt) return;
+    const autoSend = takeDraftAutoSend(draftId);
+    if (autoSend === null) return;
+    const sentThreadId = threadId;
+    void onComposerSendStable().then((started) =>
+      autoSend.onSettled({ started: started === true, threadId: sentThreadId }),
+    );
+  };
+  const sendArmedDraftStable = useStableCallback(sendArmedDraft);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends a draft another surface (the project board) opened to send, once its composer can
+  useEffect(() => {
+    if (!draftAutoSendReady || sendInFlightRef.current) return;
+    sendArmedDraftStable();
+  }, [draftAutoSendReady, sendArmedDraftStable, sendInFlightRef]);
 
   const shownThreadSyncPhase = activeEnvironmentUnavailable ? null : delayedThreadSyncPhase;
   const hasThreadNow = attentionNow !== null || workNow !== null || goalNow !== null;

@@ -539,6 +539,7 @@ describe("ProjectBoard.moveCardToProject", () => {
 
       const moved = yield* board.moveCardToProject({ cardId: card.id, projectId: OTHER_PROJECT });
       expect(moved.threadId).toBeNull();
+      expect(moved.threadLinkedAt).toBeNull();
     }).pipe(Effect.provide(layer)),
   );
 
@@ -572,6 +573,110 @@ describe("ProjectBoard.moveCardToProject", () => {
       expect(missingCard._tag).toBe("ProjectBoardCardNotFoundError");
       expect(missingProject._tag).toBe("ProjectBoardProjectNotFoundError");
       expect((yield* board.listCards({ projectId: PROJECT })).cards).toEqual([card]);
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("ProjectBoard prompt, link time and review", () => {
+  it.effect("keeps a prompt apart from notes and drops a blank one", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const card = yield* board.createCard({
+        projectId: PROJECT,
+        column: "todo",
+        title: "Phase 4",
+        notes: "Why",
+        prompt: "Build the thing",
+      });
+      expect(card).toMatchObject({ notes: "Why", prompt: "Build the thing" });
+
+      const renamed = yield* board.updateCard({ cardId: card.id, title: "Phase 4b" });
+      expect(renamed.prompt).toBe("Build the thing");
+
+      const blanked = yield* board.updateCard({ cardId: card.id, prompt: "  " });
+      expect(blanked.prompt).toBeNull();
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("stamps threadLinkedAt when the link changes and keeps it otherwise", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const card = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "A" });
+      expect(card.threadLinkedAt).toBeNull();
+
+      yield* TestClock.adjust("5 seconds");
+      const linked = yield* board.updateCard({ cardId: card.id, threadId: THREAD });
+      expect(linked.threadLinkedAt).toBe(linked.updatedAt);
+
+      yield* TestClock.adjust("5 seconds");
+      const edited = yield* board.updateCard({ cardId: card.id, threadId: THREAD, title: "B" });
+      expect(edited.threadLinkedAt).toBe(linked.threadLinkedAt);
+
+      const unlinked = yield* board.updateCard({ cardId: card.id, threadId: null });
+      expect(unlinked.threadLinkedAt).toBeNull();
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("stamps reviewedAt with the server's time and clears it", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const card = yield* board.createCard({ projectId: PROJECT, column: "doing", title: "A" });
+      expect(card.reviewedAt).toBeNull();
+
+      yield* TestClock.adjust("5 seconds");
+      const reviewed = yield* board.updateCard({ cardId: card.id, reviewed: true });
+      expect(reviewed.reviewedAt).toBe(reviewed.updatedAt);
+
+      const untouched = yield* board.updateCard({ cardId: card.id, title: "B" });
+      expect(untouched.reviewedAt).toBe(reviewed.reviewedAt);
+
+      const cleared = yield* board.updateCard({ cardId: card.id, reviewed: false });
+      expect(cleared.reviewedAt).toBeNull();
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("ProjectBoard.linkStartedThread", () => {
+  it.effect("links the thread and moves the card to the bottom of Doing", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const doing = yield* board.createCard({ projectId: PROJECT, column: "doing", title: "D" });
+      const card = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "T" });
+
+      yield* TestClock.adjust("5 seconds");
+      const linked = yield* board.linkStartedThread({ cardId: card.id, threadId: THREAD });
+      expect(linked).toMatchObject({ column: "doing", threadId: THREAD });
+      expect(linked.threadLinkedAt).toBe(linked.updatedAt);
+      expect(linked.position).toBeGreaterThan(doing.position);
+
+      const { cards } = yield* board.listCards({ projectId: PROJECT });
+      expect(cards.filter((item) => item.column === "doing").map((item) => item.id)).toEqual([
+        doing.id,
+        card.id,
+      ]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("rejects a thread of another project and an unknown card, leaving the card", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const card = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "T" });
+
+      const foreign = yield* board
+        .linkStartedThread({ cardId: card.id, threadId: OTHER_THREAD })
+        .pipe(Effect.flip);
+      expect(foreign._tag).toBe("ProjectBoardThreadNotInProjectError");
+
+      const missing = yield* board
+        .linkStartedThread({ cardId: MISSING_CARD, threadId: THREAD })
+        .pipe(Effect.flip);
+      expect(missing._tag).toBe("ProjectBoardCardNotFoundError");
+
+      const { cards } = yield* board.listCards({ projectId: PROJECT });
+      expect(cards.find((item) => item.id === card.id)).toMatchObject({
+        column: "todo",
+        threadId: null,
+      });
     }).pipe(Effect.provide(layer)),
   );
 });
@@ -643,6 +748,9 @@ describe("ProjectBoardCardsRepository schema", () => {
         id: ProjectBoardCardId.make("legacy-1"),
         priority: "none",
         labels: [],
+        prompt: null,
+        threadLinkedAt: null,
+        reviewedAt: null,
       });
     }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
   );

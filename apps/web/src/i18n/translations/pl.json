@@ -7172,6 +7172,7 @@
   "6e63446be265174c": "Otwórz zgłoszenia",
   "5f8b58f09ec0e44f": "Otwórz wszystkie tablice",
   "2e36dabba90ee918": "Otwórz tablicę projektu",
+  "b866e1959757991e": "Dodaj bieżący wątek do tablicy",
   "c239ef746faef305": "Użyj T3 Code w innej aplikacji (MCP)",
   "c4a57796810f295b": "Otwórz przepływy pracy",
   "cb786d50180baabf": "Otwórz użycie",
@@ -8425,18 +8426,6 @@
   "2a75a0477e58f02c": ["Projekty: ", ["projects"]],
   "985e9f1dac7c604e": "Szukaj projektów",
   "c5411f9b4e5753a8": "Szukaj projektów...",
-  "acaeac3ff3ae3f0f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " otwarta karta"],
-        "few": [["count"], " otwarte karty"],
-        "many": [["count"], " otwartych kart"],
-        "other": [["count"], " otwartej karty"]
-      }
-    ]
-  ],
   "a39800db88f2d5c6": ["Ustawienia projektu dla ", ["project"]],
   "67869bdb794465ef": "Wyniki wyszukiwania wątków",
   "234faf7d865dd9e7": "Nie udało się przeszukać wiadomości wątków",
@@ -10038,15 +10027,21 @@
   "984c25ffcae69300": "Dodaj backend",
   "08570ee0982df89d": "Parowanie...",
   "3bbae7c96b6cbfc3": "Otwórz aplikację",
-  "46a23a5e6669798b": "Nie udało się zaktualizować karty",
-  "f6ce90371707494d": "Nie udało się zaktualizować karty.",
+  "36c6b393cbe7d3fc": "Już na tablicy",
+  "898123df35e92d3e": "Dodaj do tablicy",
+  "6caffd6b04590b91": ["Dodaj do tablicy (", ["column"], ")"],
+  "775a80ceff6ef3ad": "Wybierz kolumnę tablicy",
+  "47368d3ac3e0ddc9": "Nie udało się dodać karty",
+  "eb4f49bc4490fa74": "Nie udało się dodać karty.",
   "3e7c66b9f389de7d": "Nie udało się przenieść karty",
   "d0d2b6deb4850832": "Nie udało się przenieść karty.",
   "7d8013af4cb7c980": "Nie udało się usunąć karty",
   "0b8d92649bb27031": "Nie udało się usunąć karty.",
   "a14cd05459c6a7aa": "Ścieżka nawigacji tablicy",
   "92e0c20d16914811": "Etykiety",
+  "b05931f157569956": "Dodaj kartę",
   "14743fafa86e5729": "Wszystkie tablice",
+  "5c78ae20b9d5aedf": "Dodaj kartę",
   "1d716405b9369793": "Nie udało się załadować tablicy",
   "9bbecec926c3b695": "Ponów",
   "f798950d48d715f9": "Brak kart",
@@ -10056,6 +10051,7 @@
   "f00d7aef855de9f8": [["title"], " (zarchiwizowany)"],
   "e0fee468937fdb90": "Co trzeba zrobić?",
   "4a237283f0ff41e7": "Opcjonalne szczegóły lub kontekst",
+  "3ca896dc7d505417": "Pierwsza wiadomość wysyłana przez wątek uruchomiony z tej karty",
   "a4627c1533e29c7d": "Priorytet",
   "c363d5f79223d724": ["Usuń etykietę ", ["label"]],
   "ca1a08cd631d9a05": "Maksymalnie 5 etykiet",
@@ -10071,6 +10067,7 @@
   "1bc7a3f48ce7a85b": "Edytuj kartę",
   "3ac8ed47fe50bd34": "Tytuł",
   "2f4ef70d15027bb0": "Notatki",
+  "3c6e7b02cb4c62de": "Prompt",
   "db89367b182189de": "Priorytet",
   "166e4903e8ae7b37": "Etykiety",
   "80d58a3fd4e4212a": "Projekt",
@@ -10085,20 +10082,53 @@
   ],
   "fa2b2231479fe84d": "Powiązany wątek",
   "82d19e72f239570e": "Brak pasujących wątków",
-  "5c78ae20b9d5aedf": "Dodaj kartę",
+  "c8a6233e587d0600": "Skopiowano prompt",
+  "f6c3c59aa9508c49": "Nie udało się skopiować promptu",
   "0af718cc5f192bb4": "Bezczynny",
   "6b0458faf9a0a39a": "Działa",
   "281abb40310e90ac": "Oczekuje na dane",
   "7486307de17363eb": "Błąd",
   "83d6fe90e4598809": ["Akcje karty dla ", ["title"]],
+  "3ab9e37b9411f0dc": "Oznacz jako przejrzane",
+  "a881f20ee1d07f09": "Oznacz jako gotowe",
+  "5f40059a9d7e2d68": "Gotowe",
+  "9271f6464e102e5a": "Uruchom wątek",
+  "69cbfb1272fdab0f": "Kopiuj prompt",
+  "a8a44fa2fe5e6d52": ["Przenieś kartę ", ["title"]],
+  "b7e516bfb83821e4": "Przenieś do",
+  "989b1deb920c1f70": "Oznacz jako przejrzane",
+  "b43a403f5c345ba1": "Gotowe",
+  "ff6c392262a3629b": "Uruchom wątek",
+  "7943a27613e9c822": "Kopiuj prompt",
   "f5b66c481aa3e4df": "Edytuj",
   "78253300f9f94d2b": "Przenieś do",
   "aba29e77e52bca46": "Usuń",
-  "47368d3ac3e0ddc9": "Nie udało się dodać karty",
-  "eb4f49bc4490fa74": "Nie udało się dodać karty.",
+  "739ddc8af3f10901": "Gotowe do przeglądu",
+  "23a8bc6d282c6b72": [
+    "zaktualizowano ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "4fc9e27415880cc4": "Tablica",
   "9eda62107551fc6d": "Wszystkie projekty",
   "aa13605b98ce4582": "Śledź oczekujące zadania dla tego projektu.",
+  "46a23a5e6669798b": "Nie udało się zaktualizować karty",
+  "f6ce90371707494d": "Nie udało się zaktualizować karty.",
+  "cc1db013c74c5606": "Nie udało się oznaczyć karty jako przejrzanej",
+  "e04dc7ddd1312199": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " gotowa do przeglądu"],
+        "few": [["count"], " gotowe do przeglądu"],
+        "many": [["count"], " gotowych do przeglądu"],
+        "other": [["count"], " gotowej do przeglądu"]
+      }
+    ]
+  ],
   "6cb18c6792a92084": ["Dodaj kartę do ", ["column"]],
   "59467bce3c2d771e": ["Podniesiono kartę ", ["title"]],
   "cd87b569264f704f": "Podniesiono kartę",
@@ -10117,6 +10147,85 @@
     },
     " z tablicy."
   ],
+  "c854116a8e353184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " otwarta karta"],
+        "few": [["count"], " otwarte karty"],
+        "many": [["count"], " otwartych kart"],
+        "other": [["count"], " otwartej karty"]
+      }
+    ],
+    " · ",
+    [
+      "readyCount",
+      "plural",
+      {
+        "one": [["readyCount"], " gotowa do przeglądu"],
+        "few": [["readyCount"], " gotowe do przeglądu"],
+        "many": [["readyCount"], " gotowych do przeglądu"],
+        "other": [["readyCount"], " gotowej do przeglądu"]
+      }
+    ]
+  ],
+  "acaeac3ff3ae3f0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " otwarta karta"],
+        "few": [["count"], " otwarte karty"],
+        "many": [["count"], " otwartych kart"],
+        "other": [["count"], " otwartej karty"]
+      }
+    ]
+  ],
+  "2957bf719c599d45": [
+    "Otwórz tablicę · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " otwarta karta"],
+        "few": [["count"], " otwarte karty"],
+        "many": [["count"], " otwartych kart"],
+        "other": [["count"], " otwartej karty"]
+      }
+    ],
+    " · ",
+    [
+      "readyCount",
+      "plural",
+      {
+        "one": [["readyCount"], " gotowa do przeglądu"],
+        "few": [["readyCount"], " gotowe do przeglądu"],
+        "many": [["readyCount"], " gotowych do przeglądu"],
+        "other": [["readyCount"], " gotowej do przeglądu"]
+      }
+    ]
+  ],
+  "315298178763c6f8": [
+    "Otwórz tablicę · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " otwarta karta"],
+        "few": [["count"], " otwarte karty"],
+        "many": [["count"], " otwartych kart"],
+        "other": [["count"], " otwartej karty"]
+      }
+    ]
+  ],
+  "5e445ab5133913fd": [
+    "Otwórz tablicę dla ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "99398ee643acc478": "Do zrobienia",
   "b23ea4176eda616b": "W toku",
   "7f2fab557c25a6da": "Gotowe",
@@ -10124,6 +10233,10 @@
   "b7ef9f0200d20db5": "Niski",
   "e738020d366495de": "Średni",
   "1278b2564e8de063": "Wysoki",
+  "eedfcd52c396c4ca": "Nie udało się dodać do tablicy",
+  "c04c905fecfdcca5": "Dodano do tablicy",
+  "170a65c89426fe11": "Nie udało się uruchomić wątku",
+  "dacc56475282c993": "Wątek został uruchomiony, ale nie udało się powiązać karty",
   "4ece402ab42212cd": [["seconds"], "s"],
   "8e4c1631604e90ae": [["minutes"], "m ", ["seconds"], "s"],
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "m"],
@@ -12342,7 +12455,6 @@
   "39ca71ea767d048c": "Clipboard API jest niedostępne podczas kopiowania nieudanej wiadomości.",
   "9c010b165435c01c": "Nie udało się skopiować nieudanej wiadomości do schowka.",
   "ae723392915714b5": "Zadanie w tle nie powiodło się",
-  "170a65c89426fe11": "Nie udało się uruchomić wątku",
   "c88afa0588d3f7a7": "Otwórz wersję roboczą",
   "5df7a0256a6d139b": "Przywróć ten prompt po udzieleniu odpowiedzi na pytanie agenta.",
   "5608ecc50b01947d": "Odłożonych komputerów nie można użyć w odpowiedzi",
@@ -22601,13 +22713,6 @@
   "47b0ec14afc8d78e": ", niepowodzenie",
   "d65c42826207b5ea": ", gotowe",
   "ed6d7d499e49f776": ", pracuje",
-  "5e445ab5133913fd": [
-    "Otwórz tablicę dla ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "e2d530b6975f1016": "Ukryj powiadomienie o aktualizacji dostawcy",
   "3cef7762c22f5fb1": "Ukryj do zmiany stanu dostawcy",
   "689aaab6a2ebc383": ["Nowy wątek (", ["shortcut"], ")"],

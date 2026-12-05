@@ -5,7 +5,9 @@ import {
   ProjectBoardCardId,
   ProjectBoardInvalidMoveError,
   ProjectBoardProjectNotFoundError,
+  ProjectBoardThreadNotInProjectError,
   ProjectId,
+  ThreadId,
   type AuthSessionState,
   type ProjectBoardCard,
   type ProjectBoardColumn,
@@ -30,7 +32,9 @@ import {
   applyProjectBoardMoves,
   applyProjectBoardProjectMoves,
   createProjectBoardEnvironmentAtoms,
+  isProjectBoardCardReadyToReview,
   placeProjectBoardCard,
+  projectBoardCardThreadPrompt,
 } from "./projectBoard.ts";
 
 vi.mock("./session.ts", () => ({
@@ -52,7 +56,10 @@ const card = (id: string, column: ProjectBoardColumn, updatedAt = "2026-01-01T00
     position: 0,
     title: id,
     notes: null,
+    prompt: null,
     threadId: null,
+    threadLinkedAt: null,
+    reviewedAt: null,
     priority: "none",
     labels: [],
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -146,6 +153,10 @@ const makeHarness = Effect.fn("TestProjectBoard.makeHarness")(function* () {
       ProjectBoardCard,
       ProjectBoardProjectNotFoundError
     >,
+    linkStartedThread: Effect.never as Effect.Effect<
+      ProjectBoardCard,
+      ProjectBoardThreadNotInProjectError
+    >,
   };
   const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
     target: new BearerConnectionTarget({
@@ -173,6 +184,8 @@ const makeHarness = Effect.fn("TestProjectBoard.makeHarness")(function* () {
           [WS_METHODS.projectBoardMoveCard]: () => Effect.suspend(() => server.move),
           [WS_METHODS.projectBoardMoveCardToProject]: () =>
             Effect.suspend(() => server.moveToProject),
+          [WS_METHODS.projectBoardLinkStartedThread]: () =>
+            Effect.suspend(() => server.linkStartedThread),
         },
       } as unknown as RpcSession),
     ),
@@ -259,6 +272,13 @@ const makeHarness = Effect.fn("TestProjectBoard.makeHarness")(function* () {
         input: { cardId: id("a"), projectId: OTHER_PROJECT_ID, card: BOARD[0]! },
       })
       .pipe(Effect.exit, Effect.forkChild({ startImmediately: true }));
+  const linkStartedThread = () =>
+    atoms.linkStartedThread
+      .run(registry, {
+        environmentId: ENVIRONMENT_ID,
+        input: { projectId: PROJECT_ID, cardId: id("a"), threadId: THREAD_ID },
+      })
+      .pipe(Effect.exit, Effect.forkChild({ startImmediately: true }));
   return {
     server,
     registry,
@@ -275,7 +295,95 @@ const makeHarness = Effect.fn("TestProjectBoard.makeHarness")(function* () {
     shownAfterProjectMoves,
     move,
     moveToProject,
+    linkStartedThread,
   };
+});
+
+const THREAD_ID = ThreadId.make("thread-1");
+
+describe("linkStartedThread", () => {
+  it.effect("shows the card at the bottom of Doing before the reply", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const reply = yield* Deferred.make<void>();
+      h.server.linkStartedThread = Deferred.await(reply).pipe(
+        Effect.as({ ...card("a", "doing", "2026-01-02T00:00:00.000Z"), threadId: THREAD_ID }),
+      );
+      const fiber = yield* h.linkStartedThread();
+      expect(h.shown()).toEqual(["todo:b", "doing:c", "doing:a", "done:d"]);
+
+      yield* Deferred.succeed(reply, undefined);
+      expect(Exit.isSuccess(yield* Fiber.join(fiber))).toBe(true);
+      expect(h.registry.get(h.pending)).toEqual([
+        expect.objectContaining({ cardId: id("a"), confirmedAt: "2026-01-02T00:00:00.000Z" }),
+      ]);
+    }),
+  );
+
+  it.effect("puts the card back when the server rejects the link", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const reply = yield* Deferred.make<void>();
+      h.server.linkStartedThread = Deferred.await(reply).pipe(
+        Effect.andThen(
+          Effect.fail(
+            new ProjectBoardThreadNotInProjectError({ projectId: PROJECT_ID, threadId: THREAD_ID }),
+          ),
+        ),
+      );
+      const fiber = yield* h.linkStartedThread();
+      expect(h.shown()).toEqual(["todo:b", "doing:c", "doing:a", "done:d"]);
+
+      yield* Deferred.succeed(reply, undefined);
+      expect(Exit.isFailure(yield* Fiber.join(fiber))).toBe(true);
+      expect(h.registry.get(h.pending)).toEqual([]);
+      expect(h.shown()).toEqual(layout(BOARD));
+    }),
+  );
+});
+
+describe("isProjectBoardCardReadyToReview", () => {
+  const linked = {
+    threadId: THREAD_ID,
+    threadLinkedAt: "2026-01-01T10:00:00.000Z",
+    reviewedAt: null as string | null,
+  };
+  const finished = (latestRunCompletedAt: string | null, running = false) => ({
+    latestRunCompletedAt,
+    running,
+  });
+
+  it("flags a turn that completed after the link while the thread is idle", () => {
+    expect(isProjectBoardCardReadyToReview(linked, finished("2026-01-01T11:00:00.000Z"))).toBe(
+      true,
+    );
+    expect(isProjectBoardCardReadyToReview(linked, finished("2026-01-01T09:00:00.000Z"))).toBe(
+      false,
+    );
+    expect(
+      isProjectBoardCardReadyToReview(linked, finished("2026-01-01T11:00:00.000Z", true)),
+    ).toBe(false);
+    expect(isProjectBoardCardReadyToReview(linked, finished(null))).toBe(false);
+    expect(isProjectBoardCardReadyToReview(linked, null)).toBe(false);
+  });
+
+  it("measures from the last review once there is one", () => {
+    const reviewed = { ...linked, reviewedAt: "2026-01-01T12:00:00.000Z" };
+    expect(isProjectBoardCardReadyToReview(reviewed, finished("2026-01-01T11:00:00.000Z"))).toBe(
+      false,
+    );
+    expect(isProjectBoardCardReadyToReview(reviewed, finished("2026-01-01T13:00:00.000Z"))).toBe(
+      true,
+    );
+  });
+});
+
+describe("projectBoardCardThreadPrompt", () => {
+  it("prefers the prompt, then title and notes, then the title", () => {
+    expect(projectBoardCardThreadPrompt({ title: "T", notes: "N", prompt: "P" })).toBe("P");
+    expect(projectBoardCardThreadPrompt({ title: "T", notes: "N", prompt: "  " })).toBe("T\n\nN");
+    expect(projectBoardCardThreadPrompt({ title: "T", notes: null, prompt: null })).toBe("T");
+  });
 });
 
 describe("moveCard", () => {

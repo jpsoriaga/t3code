@@ -65,11 +65,15 @@ const mockState = vi.hoisted(() => ({
   providerEntriesAtom: null as unknown as Atom.Writable<
     ReadonlyMap<string, ReadonlyMap<string, SidebarProviderEntry>>
   >,
+  createCard: vi.fn(async (_args: unknown) => ({ _tag: "Success" as const, value: undefined })),
+  updateCard: vi.fn(async (_args: unknown) => ({ _tag: "Success" as const, value: undefined })),
   moveCard: vi.fn(async (_args: unknown) => ({ _tag: "Success" as const, value: undefined })),
   moveCardToProject: vi.fn(async (_args: unknown) => ({
     _tag: "Success" as const,
     value: undefined,
   })),
+  createCardToken: null as unknown,
+  updateCardToken: null as unknown,
   moveCardToken: null as unknown,
   moveCardToProjectToken: null as unknown,
 }));
@@ -128,8 +132,12 @@ vi.mock("~/state/query", () => ({
 vi.mock("~/state/projectBoard", async () => {
   const { Atom: EffectAtom } = await import("effect/reactivity");
   const allow = EffectAtom.make(true);
+  const createCard = { permissionAtom: () => allow };
+  const updateCard = { permissionAtom: () => allow };
   const moveCard = { permissionAtom: () => allow };
   const moveCardToProject = { permissionAtom: () => allow };
+  mockState.createCardToken = createCard;
+  mockState.updateCardToken = updateCard;
   mockState.moveCardToken = moveCard;
   mockState.moveCardToProjectToken = moveCardToProject;
   return {
@@ -137,10 +145,11 @@ vi.mock("~/state/projectBoard", async () => {
       cards: () => ({}),
       pendingMoves: () => mockState.pendingMovesAtom,
       pendingProjectMoves: () => mockState.pendingProjectMovesAtom,
-      createCard: { permissionAtom: () => allow },
-      updateCard: { permissionAtom: () => allow },
+      createCard,
+      updateCard,
       moveCard,
       moveCardToProject,
+      linkStartedThread: { permissionAtom: () => allow },
       deleteCard: { permissionAtom: () => allow },
     },
   };
@@ -148,11 +157,15 @@ vi.mock("~/state/projectBoard", async () => {
 
 vi.mock("~/state/use-atom-command", () => ({
   useAtomCommand: (command: unknown) =>
-    command === mockState.moveCardToken
-      ? mockState.moveCard
-      : command === mockState.moveCardToProjectToken
-        ? mockState.moveCardToProject
-        : vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
+    command === mockState.createCardToken
+      ? mockState.createCard
+      : command === mockState.updateCardToken
+        ? mockState.updateCard
+        : command === mockState.moveCardToken
+          ? mockState.moveCard
+          : command === mockState.moveCardToProjectToken
+            ? mockState.moveCardToProject
+            : vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
 }));
 
 vi.mock("~/state/server", async (importOriginal) => {
@@ -177,6 +190,9 @@ function makeCard(
   position: number,
   options: {
     readonly threadId?: ThreadId | null;
+    readonly threadLinkedAt?: string | null;
+    readonly reviewedAt?: string | null;
+    readonly prompt?: string | null;
     readonly priority?: ProjectBoardPriority;
     readonly labels?: ReadonlyArray<string>;
   } = {},
@@ -188,6 +204,9 @@ function makeCard(
     position,
     title,
     notes: null,
+    prompt: options.prompt ?? null,
+    threadLinkedAt: options.threadLinkedAt ?? null,
+    reviewedAt: options.reviewedAt ?? null,
     threadId: options.threadId ?? null,
     priority: options.priority ?? "none",
     labels: options.labels ?? [],
@@ -202,6 +221,7 @@ function makeThreadShell(
   options: {
     readonly archivedAt?: string | null;
     readonly runtimeStatus?: "running" | "failed" | "idle" | null;
+    readonly latestRunCompletedAt?: string | null;
   } = {},
 ): EnvironmentThreadShell {
   return {
@@ -223,7 +243,17 @@ function makeThreadShell(
             status: options.runtimeStatus,
           }
         : null,
-    latestRun: null,
+    latestRun:
+      options.latestRunCompletedAt !== undefined
+        ? {
+            runId: "run-1",
+            status: options.runtimeStatus === "running" ? "running" : "completed",
+            requestedAt: null,
+            startedAt: null,
+            completedAt: options.latestRunCompletedAt,
+            assistantMessageId: null,
+          }
+        : null,
     hasPendingApprovals: false,
     hasPendingUserInput: false,
     hasActionableProposedPlan: false,
@@ -250,6 +280,8 @@ function setup(
   mockState.archivedFetchCalls = [];
   mockState.pendingMovesAtom = Atom.make(options.pendingMoves ?? []);
   mockState.pendingProjectMovesAtom = Atom.make(options.pendingProjectMoves ?? []);
+  mockState.createCard.mockClear();
+  mockState.updateCard.mockClear();
   mockState.moveCard.mockClear();
   mockState.moveCardToProject.mockClear();
   const registry = AtomRegistry.make();
@@ -483,5 +515,102 @@ describe("ProjectBoardPage", () => {
 
     await userEvent.keyboard("{Escape}");
     await expect.element(dialogTitle).not.toBeInTheDocument();
+  });
+
+  it("saves the prompt field via the create dialog", async () => {
+    using fixture = setup([makeCard("a", "Card A", "todo", 1024)]);
+
+    await using _screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    await userEvent.keyboard("n");
+    await userEvent.type(
+      page.getByLabelText("Prompt"),
+      "Implement prompt field and ready-to-review state",
+    );
+    await userEvent.type(page.getByLabelText("Title"), "Ship board phase 4{Enter}");
+
+    await vi.waitFor(() => {
+      expect(mockState.createCard).toHaveBeenCalledWith({
+        environmentId: ENVIRONMENT_ID,
+        input: {
+          projectId: PROJECT_ID,
+          column: "todo",
+          title: "Ship board phase 4",
+          notes: null,
+          prompt: "Implement prompt field and ready-to-review state",
+          threadId: null,
+          priority: "none",
+          labels: [],
+        },
+      });
+    });
+  });
+
+  it("marks idle completed linked cards ready to review, excludes running ones, and calls updateCard on Mark reviewed", async () => {
+    using fixture = setup(
+      [
+        makeCard("ready-card", "Ready card", "doing", 1024, {
+          threadId: threadId("thread-ready"),
+          threadLinkedAt: "2026-01-01T10:00:00.000Z",
+        }),
+        makeCard("running-card", "Running card", "doing", 2048, {
+          threadId: threadId("thread-running"),
+          threadLinkedAt: "2026-01-01T10:00:00.000Z",
+        }),
+      ],
+      {
+        liveThreads: [
+          makeThreadShell("thread-ready", "Finished work", {
+            runtimeStatus: "idle",
+            latestRunCompletedAt: "2026-01-01T11:00:00.000Z",
+          }),
+          makeThreadShell("thread-running", "Active work", {
+            runtimeStatus: "running",
+            latestRunCompletedAt: "2026-01-01T11:00:00.000Z",
+          }),
+        ],
+      },
+    );
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    const readyCardEl = screen.container.querySelector('[data-card-id="ready-card"]');
+    const runningCardEl = screen.container.querySelector('[data-card-id="running-card"]');
+    expect(readyCardEl?.getAttribute("data-ready")).toBe("true");
+    expect(runningCardEl?.getAttribute("data-ready")).toBeNull();
+    await expect
+      .element(screen.getByRole("button", { name: "Ready card", exact: true }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByTestId("project-board-ready-count"))
+      .toHaveAttribute("aria-label", "1 ready to review");
+
+    await userEvent.click(screen.getByRole("button", { name: "Card actions for Ready card" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Mark reviewed" }));
+
+    await vi.waitFor(() => {
+      expect(mockState.updateCard).toHaveBeenCalledWith({
+        environmentId: ENVIRONMENT_ID,
+        input: {
+          projectId: PROJECT_ID,
+          cardId: cardId("ready-card"),
+          reviewed: true,
+        },
+      });
+    });
   });
 });

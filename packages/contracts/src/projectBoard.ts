@@ -4,6 +4,7 @@ import { IsoDateTime, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseS
 
 export const PROJECT_BOARD_CARD_TITLE_MAX_LENGTH = 200;
 export const PROJECT_BOARD_CARD_NOTES_MAX_LENGTH = 10_000;
+export const PROJECT_BOARD_CARD_PROMPT_MAX_LENGTH = 50_000;
 export const PROJECT_BOARD_LABEL_MAX_LENGTH = 32;
 export const PROJECT_BOARD_CARD_MAX_LABELS = 5;
 
@@ -38,6 +39,11 @@ export const ProjectBoardCardNotes = Schema.String.check(
   Schema.isMaxLength(PROJECT_BOARD_CARD_NOTES_MAX_LENGTH),
 );
 
+/** The first message a thread started from the card sends. */
+export const ProjectBoardCardPrompt = Schema.String.check(
+  Schema.isMaxLength(PROJECT_BOARD_CARD_PROMPT_MAX_LENGTH),
+);
+
 export const ProjectBoardCard = Schema.Struct({
   id: ProjectBoardCardId,
   projectId: ProjectId,
@@ -46,7 +52,12 @@ export const ProjectBoardCard = Schema.Struct({
   position: Schema.Number,
   title: ProjectBoardCardTitle,
   notes: Schema.NullOr(ProjectBoardCardNotes),
+  prompt: Schema.NullOr(ProjectBoardCardPrompt),
   threadId: Schema.NullOr(ThreadId),
+  /** When `threadId` was last set to its current thread. */
+  threadLinkedAt: Schema.NullOr(IsoDateTime),
+  /** When the user last marked the linked thread's work reviewed. */
+  reviewedAt: Schema.NullOr(IsoDateTime),
   priority: ProjectBoardPriority,
   labels: ProjectBoardCardLabels,
   createdAt: IsoDateTime,
@@ -87,6 +98,7 @@ export const ProjectBoardCreateCardInput = Schema.Struct({
   column: ProjectBoardColumn,
   title: ProjectBoardCardTitle,
   notes: Schema.optionalKey(Schema.NullOr(ProjectBoardCardNotes)),
+  prompt: Schema.optionalKey(Schema.NullOr(ProjectBoardCardPrompt)),
   threadId: Schema.optionalKey(Schema.NullOr(ThreadId)),
   priority: Schema.optionalKey(ProjectBoardPriority),
   labels: Schema.optionalKey(ProjectBoardCardLabels),
@@ -97,9 +109,12 @@ export const ProjectBoardUpdateCardInput = Schema.Struct({
   cardId: ProjectBoardCardId,
   title: Schema.optionalKey(ProjectBoardCardTitle),
   notes: Schema.optionalKey(Schema.NullOr(ProjectBoardCardNotes)),
+  prompt: Schema.optionalKey(Schema.NullOr(ProjectBoardCardPrompt)),
   threadId: Schema.optionalKey(Schema.NullOr(ThreadId)),
   priority: Schema.optionalKey(ProjectBoardPriority),
   labels: Schema.optionalKey(ProjectBoardCardLabels),
+  /** True stamps `reviewedAt` with the server's time; false clears it. */
+  reviewed: Schema.optionalKey(Schema.Boolean),
 });
 export type ProjectBoardUpdateCardInput = typeof ProjectBoardUpdateCardInput.Type;
 
@@ -123,6 +138,16 @@ export const ProjectBoardMoveCardToProjectInput = Schema.Struct({
   projectId: ProjectId,
 });
 export type ProjectBoardMoveCardToProjectInput = typeof ProjectBoardMoveCardToProjectInput.Type;
+
+/**
+ * Records a thread just started from the card: links it and moves the card to the bottom of
+ * Doing, in one step.
+ */
+export const ProjectBoardLinkStartedThreadInput = Schema.Struct({
+  cardId: ProjectBoardCardId,
+  threadId: ThreadId,
+});
+export type ProjectBoardLinkStartedThreadInput = typeof ProjectBoardLinkStartedThreadInput.Type;
 
 export const ProjectBoardDeleteCardInput = Schema.Struct({
   cardId: ProjectBoardCardId,

@@ -2,6 +2,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import {
   PROJECT_BOARD_CARD_MAX_LABELS,
   PROJECT_BOARD_CARD_NOTES_MAX_LENGTH,
+  PROJECT_BOARD_CARD_PROMPT_MAX_LENGTH,
   PROJECT_BOARD_CARD_TITLE_MAX_LENGTH,
   PROJECT_BOARD_LABEL_MAX_LENGTH,
   PROJECT_BOARD_PRIORITIES,
@@ -61,6 +62,7 @@ interface ProjectOption {
 export interface ProjectBoardCardDraft {
   readonly title: string;
   readonly notes: string | null;
+  readonly prompt: string | null;
   readonly threadId: ThreadId | null;
   readonly priority: ProjectBoardPriority;
   readonly labels: ReadonlyArray<string>;
@@ -86,6 +88,8 @@ export function ProjectBoardCardDialog(props: {
   readonly threadsById: ReadonlyMap<ThreadId, ProjectBoardLinkedThread>;
   readonly projects?: ReadonlyArray<Project>;
   readonly canMoveProject?: boolean;
+  readonly showProjectPickerInCreate?: boolean;
+  readonly defaultProjectId?: ProjectId | null;
   readonly submitting: boolean;
   readonly onSubmit: (draft: ProjectBoardCardDraft) => Promise<boolean>;
 }) {
@@ -101,6 +105,8 @@ export function ProjectBoardCardDialog(props: {
     threadsById,
     projects = [],
     canMoveProject = false,
+    showProjectPickerInCreate = false,
+    defaultProjectId = null,
     submitting,
     onSubmit,
   } = props;
@@ -111,16 +117,21 @@ export function ProjectBoardCardDialog(props: {
 
   const [title, setTitle] = useState(card?.title ?? "");
   const [notes, setNotes] = useState(card?.notes ?? "");
+  const [prompt, setPrompt] = useState(card?.prompt ?? "");
   const [priority, setPriority] = useState<ProjectBoardPriority>(card?.priority ?? "none");
   const [labels, setLabels] = useState<ReadonlyArray<string>>(card?.labels ?? []);
   const [labelInput, setLabelInput] = useState("");
   const [selectedThreadId, setSelectedThreadId] = useState<ThreadId | null>(card?.threadId ?? null);
   const [selectedProjectId, setSelectedProjectId] = useState<ProjectId | null>(
-    card?.projectId ?? null,
+    card?.projectId ??
+      defaultProjectId ??
+      (showProjectPickerInCreate ? (projects[0]?.id ?? null) : null),
   );
 
   const showProjectPicker =
-    mode === "edit" && card !== null && canMoveProject && projects.length > 0;
+    projects.length > 0 &&
+    ((mode === "edit" && card !== null && canMoveProject) ||
+      (mode === "create" && showProjectPickerInCreate));
   const projectOptions: ProjectOption[] = projects.map((project) => ({
     id: project.id,
     label: project.title,
@@ -139,9 +150,14 @@ export function ProjectBoardCardDialog(props: {
     selectedProjectId !== null &&
     selectedProjectId !== card.projectId;
 
+  const availableThreads =
+    mode === "create" && showProjectPicker && selectedProjectId !== null
+      ? threads.filter((thread) => thread.projectId === selectedProjectId)
+      : threads;
+
   const threadOptions: ThreadOption[] = [
     { id: null, label: noThreadLabel },
-    ...threads.map((thread) => ({
+    ...availableThreads.map((thread) => ({
       id: thread.id,
       label: thread.title.trim() || untitledThreadLabel,
     })),
@@ -169,7 +185,8 @@ export function ProjectBoardCardDialog(props: {
       : (threadOptions.find((option) => option.id === selectedThreadId) ?? null);
 
   const trimmedTitle = title.trim();
-  const canSubmit = trimmedTitle.length > 0 && !submitting;
+  const canSubmit =
+    trimmedTitle.length > 0 && (!showProjectPicker || selectedProjectId !== null) && !submitting;
   const atLabelLimit = labels.length >= PROJECT_BOARD_CARD_MAX_LABELS;
 
   function commitLabelText(raw: string) {
@@ -210,6 +227,7 @@ export function ProjectBoardCardDialog(props: {
     const saved = await onSubmit({
       title: trimmedTitle,
       notes: notes.trim() ? notes : null,
+      prompt: prompt.trim() ? prompt : null,
       threadId: projectChanged ? null : selectedThreadId,
       priority,
       labels: finalLabels,
@@ -273,6 +291,25 @@ export function ProjectBoardCardDialog(props: {
                   maxLength={PROJECT_BOARD_CARD_NOTES_MAX_LENGTH}
                   placeholder={gt`Optional details or context`}
                   rows={4}
+                  disabled={submitting}
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="project-board-card-prompt"
+                  className="text-xs font-medium text-foreground"
+                >
+                  <T>Prompt</T>
+                </label>
+                <Textarea
+                  id="project-board-card-prompt"
+                  value={prompt}
+                  onChange={(event) => setPrompt(event.target.value)}
+                  maxLength={PROJECT_BOARD_CARD_PROMPT_MAX_LENGTH}
+                  placeholder={gt`The first message a thread started from this card sends`}
+                  rows={8}
+                  variant="mono"
                   disabled={submitting}
                 />
               </div>
@@ -367,7 +404,12 @@ export function ProjectBoardCardDialog(props: {
                     itemToStringLabel={(option) => option.label}
                     isItemEqualToValue={(a, b) => a.id === b.id}
                     onValueChange={(next) => {
-                      if (next !== null) setSelectedProjectId(next.id);
+                      if (next !== null) {
+                        setSelectedProjectId(next.id);
+                        if (mode === "create") {
+                          setSelectedThreadId(null);
+                        }
+                      }
                     }}
                     disabled={submitting}
                   >

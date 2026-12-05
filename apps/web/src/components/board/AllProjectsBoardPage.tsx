@@ -14,7 +14,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
-import { CircleAlertIcon, KanbanIcon } from "lucide-react";
+import { CircleAlertIcon, KanbanIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { ProjectFavicon } from "~/components/ProjectFavicon";
@@ -30,6 +30,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "~/components/ui/empty";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { toastManager } from "~/components/ui/toast";
 import { isElectron } from "~/env";
@@ -42,20 +43,33 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import type { Project } from "~/types";
 import { ProjectBoardCardDialog, type ProjectBoardCardDraft } from "./ProjectBoardCardDialog";
 import type { ProjectBoardLinkedThread } from "./ProjectBoardCardItem";
+import {
+  BOARD_ALL_PROJECTS_LAST_PROJECT_STORAGE_KEY,
+  isBoardLinkedThreadReadyToReview,
+  resolveAllProjectsDefaultProjectId,
+} from "./boardPreferences";
 import { resolveSameProjectBeforeCardId } from "./projectBoardDnd";
 import {
   BoardMultiSelectFilter,
+  BoardReadyToReviewBadge,
   collectBoardLabels,
   commandErrorMessage,
   filterCardsByLabels,
   ProjectBoardColumnsView,
   ProjectBoardDeleteDialog,
   ProjectBoardSkeleton,
+  useReviewBoardCard,
   useSaveBoardCard,
 } from "./ProjectBoardShared";
+import { useStartBoardCardThread } from "./useStartBoardCardThread";
+
+type DialogState =
+  | { readonly mode: "create"; readonly column: ProjectBoardColumn }
+  | { readonly mode: "edit"; readonly card: ProjectBoardCard };
 
 const StringArraySchema = Schema.Array(Schema.String);
 const ProjectIdArraySchema = Schema.Array(ProjectId);
+const NullableProjectIdSchema = Schema.NullOr(ProjectId);
 
 export function AllProjectsBoardPage(props: { readonly environmentId: string }) {
   const gt = useGT();
@@ -139,26 +153,61 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
     }
   }
 
+  const canCreate = useAtomValue(projectBoardEnvironment.createCard.permissionAtom(environmentId));
   const canEdit = useAtomValue(projectBoardEnvironment.updateCard.permissionAtom(environmentId));
   const canMove = useAtomValue(projectBoardEnvironment.moveCard.permissionAtom(environmentId));
   const canMoveProject = useAtomValue(
     projectBoardEnvironment.moveCardToProject.permissionAtom(environmentId),
   );
   const canDelete = useAtomValue(projectBoardEnvironment.deleteCard.permissionAtom(environmentId));
+  const canCreateCard = canCreate && environmentProjects.length > 0;
 
+  const createCard = useAtomCommand(projectBoardEnvironment.createCard);
   const saveCard = useSaveBoardCard(environmentId);
+  const { markReviewed, markDone } = useReviewBoardCard(environmentId);
   const moveCard = useAtomCommand(projectBoardEnvironment.moveCard);
   const deleteCard = useAtomCommand(projectBoardEnvironment.deleteCard);
+  const canStartThread = useAtomValue(
+    projectBoardEnvironment.linkStartedThread.permissionAtom(environmentId),
+  );
+  const startThread = useStartBoardCardThread(environmentId);
 
-  const [editingCard, setEditingCard] = useState<ProjectBoardCard | null>(null);
+  const [storedLastProjectId, setStoredLastProjectId] = useLocalStorage(
+    BOARD_ALL_PROJECTS_LAST_PROJECT_STORAGE_KEY,
+    null,
+    NullableProjectIdSchema,
+  );
+  const defaultCreateProjectId = resolveAllProjectsDefaultProjectId(
+    storedLastProjectId,
+    environmentProjects,
+  );
+
+  const readyCount = committedCards.reduce(
+    (total, card) =>
+      total +
+      (isBoardLinkedThreadReadyToReview(
+        card,
+        card.threadId !== null ? (liveThreadsById.get(card.threadId) ?? null) : null,
+      )
+        ? 1
+        : 0),
+    0,
+  );
+
+  const [dialogState, setDialogState] = useState<DialogState | null>(null);
   const [dialogSession, setDialogSession] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [deletingCard, setDeletingCard] = useState<ProjectBoardCard | null>(null);
   const [deletePending, setDeletePending] = useState(false);
 
+  function openCreateDialog(column: ProjectBoardColumn) {
+    setDialogSession((count) => count + 1);
+    setDialogState({ mode: "create", column });
+  }
+
   function openEditDialog(card: ProjectBoardCard) {
     setDialogSession((count) => count + 1);
-    setEditingCard(card);
+    setDialogState({ mode: "edit", card });
   }
 
   function handleToggleProjectFilter(id: string) {
@@ -179,19 +228,56 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
     );
   }
 
-  const editingCardThreads =
-    editingCard !== null
-      ? environmentThreads
-          .filter(
-            (thread) => thread.projectId === editingCard.projectId && thread.archivedAt === null,
-          )
-          .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))
-      : [];
+  const dialogThreads =
+    dialogState === null
+      ? []
+      : dialogState.mode === "edit"
+        ? environmentThreads
+            .filter(
+              (thread) =>
+                thread.projectId === dialogState.card.projectId && thread.archivedAt === null,
+            )
+            .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))
+        : environmentThreads
+            .filter((thread) => thread.archivedAt === null)
+            .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
 
   async function handleDialogSubmit(draft: ProjectBoardCardDraft): Promise<boolean> {
-    if (editingCard === null) return false;
+    if (dialogState === null) return false;
     setSubmitting(true);
-    const saved = await saveCard(editingCard, draft);
+    if (dialogState.mode === "create") {
+      const targetProjectId = draft.projectId ?? defaultCreateProjectId;
+      if (targetProjectId === null) {
+        setSubmitting(false);
+        return false;
+      }
+      const result = await createCard({
+        environmentId,
+        input: {
+          projectId: targetProjectId,
+          column: dialogState.column,
+          title: draft.title,
+          notes: draft.notes,
+          prompt: draft.prompt,
+          threadId: draft.threadId,
+          priority: draft.priority,
+          labels: draft.labels,
+        },
+      });
+      setSubmitting(false);
+      if (result._tag === "Failure") {
+        toastManager.add({
+          type: "error",
+          title: gt`Could not add card`,
+          description: commandErrorMessage(result, gt`Failed to add card.`),
+        });
+        return false;
+      }
+      setStoredLastProjectId(targetProjectId);
+      return true;
+    }
+
+    const saved = await saveCard(dialogState.card, draft);
     setSubmitting(false);
     return saved;
   }
@@ -245,15 +331,18 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
         <WorkspacePageHeader electron={isElectron} className="relative bg-background">
-          <WorkspaceBreadcrumb ariaLabel={gt`Board breadcrumb`}>
+          <WorkspaceBreadcrumb
+            ariaLabel={gt`Board breadcrumb`}
+            className="min-w-0 flex-1 overflow-clip [overflow-clip-margin:2px]"
+          >
             <WorkspaceBreadcrumbItem current>
               <h1 className="truncate">
                 <T context="page title, all projects kanban board">All boards</T>
               </h1>
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
-          <div className="min-w-0 flex-1" />
-          <div className="flex items-center gap-1.5 [-webkit-app-region:no-drag]">
+          <div className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]">
+            <BoardReadyToReviewBadge count={readyCount} />
             <BoardMultiSelectFilter
               icon="project"
               label={gt`Projects`}
@@ -277,6 +366,24 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
                 onClear={() => setStoredSelectedLabels([])}
                 testId="all-boards-label-filter"
               />
+            ) : null}
+            {canCreateCard && committedCards.length > 0 ? (
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    aria-label={gt`Add card`}
+                    onClick={() => openCreateDialog("todo")}
+                  />
+                }
+                label={gt`Add card`}
+              >
+                <PlusIcon aria-hidden />
+                <span className="hidden sm:inline">
+                  <T>Add card</T>
+                </span>
+              </SharedTooltipTrigger>
             ) : null}
           </div>
         </WorkspacePageHeader>
@@ -317,6 +424,14 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
                     <T>Cards from every project in this environment will appear here.</T>
                   </EmptyDescription>
                 </EmptyHeader>
+                {canCreateCard ? (
+                  <EmptyContent>
+                    <Button size="sm" onClick={() => openCreateDialog("todo")}>
+                      <PlusIcon aria-hidden />
+                      <T>Add card</T>
+                    </Button>
+                  </EmptyContent>
+                ) : null}
               </Empty>
             </div>
           ) : (
@@ -327,10 +442,11 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
               providerEntryByInstanceId={providerEntryByInstanceId}
               projectsById={projectsById}
               openOnClick
-              canCreate={false}
+              canCreate={canCreateCard}
               canEdit={canEdit}
               canMove={canMove}
               canDelete={canDelete}
+              onCreate={openCreateDialog}
               onEdit={openEditDialog}
               onMove={(target, nextColumn) => void handleMoveCard(target, nextColumn)}
               onDropCard={(card, placement, displayCards) => {
@@ -343,25 +459,30 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
                 void handleMoveCard(card, placement.column, beforeCardId);
               }}
               onDelete={setDeletingCard}
+              onStartThread={canStartThread ? (card) => void startThread(card) : undefined}
+              onMarkReviewed={(card) => void markReviewed(card)}
+              onMarkDone={(card) => void markDone(card)}
             />
           )}
         </div>
       </div>
 
-      {editingCard !== null ? (
+      {dialogState !== null ? (
         <ProjectBoardCardDialog
-          key={`edit:${editingCard.id}:${dialogSession}`}
+          key={`${dialogState.mode}:${dialogState.mode === "edit" ? dialogState.card.id : dialogState.column}:${dialogSession}`}
           open
           onOpenChange={(open) => {
-            if (!open && !submitting) setEditingCard(null);
+            if (!open && !submitting) setDialogState(null);
           }}
-          mode="edit"
-          column={editingCard.column}
-          card={editingCard}
-          threads={editingCardThreads}
+          mode={dialogState.mode}
+          column={dialogState.mode === "create" ? dialogState.column : dialogState.card.column}
+          card={dialogState.mode === "edit" ? dialogState.card : null}
+          threads={dialogThreads}
           threadsById={threadsById}
           projects={environmentProjects}
           canMoveProject={canMoveProject}
+          showProjectPickerInCreate
+          defaultProjectId={defaultCreateProjectId}
           submitting={submitting}
           onSubmit={handleDialogSubmit}
         />

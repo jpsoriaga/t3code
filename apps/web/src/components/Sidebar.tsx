@@ -253,8 +253,8 @@ import { stackedThreadToast, toastManager } from "./ui/toast";
 import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
-import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { isProjectPinShortcut, ProjectPinButton } from "./ProjectPinButton";
 import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
 import {
@@ -291,6 +291,10 @@ import {
   useDraftTerminalLabels,
   useSidebarDrafts,
 } from "./sidebar/SidebarDraftBlock";
+import {
+  SidebarBoardCountBadge,
+  SidebarOpenBoardTooltipContent,
+} from "./board/SidebarBoardCountBadge";
 import {
   SidebarProjectFolderHeader,
   sidebarFolderRowId,
@@ -3462,21 +3466,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               )}
                             </ProjectScopeRowIcon>
                             <span className="min-w-0 truncate text-sm">{item.label}</span>
-                            {openCardCount > 0 ? (
-                              <Badge
-                                variant="secondary"
-                                size="sm"
-                                data-testid="sidebar-project-open-card-count"
-                                aria-label={gt`${plural(
-                                  { count: openCardCount },
-                                  {
-                                    one: part`${{ count: openCardCount }} open card`,
-                                    other: part`${{ count: openCardCount }} open cards`,
-                                  },
-                                )}`}
-                              >
-                                <span className="tabular-nums">{openCardCount}</span>
-                              </Badge>
+                            {project && openCardCount > 0 ? (
+                              <SidebarBoardCountBadge
+                                environmentId={project.environmentId}
+                                projectId={project.id}
+                                openCardCount={openCardCount}
+                              />
                             ) : null}
                             {project && showProjectEnvironments ? (
                               <ProjectEnvironmentBadge
@@ -3488,25 +3483,36 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             {project ? (
                               <ProjectRowActions
                                 board={
-                                  <Button
-                                    size="icon-xs"
-                                    variant="ghost-muted"
-                                    aria-label={gt`Open board for ${{ project: project.displayName }}`}
-                                    title={gt`Open board for ${{ project: project.displayName }}`}
-                                    onPointerDown={(event) => event.stopPropagation()}
-                                    onClick={(event) => {
-                                      event.preventDefault();
-                                      event.stopPropagation();
-                                      suppressNextScopeChangeRef.current = true;
-                                      dispatchProjectScopeMenu({
-                                        type: "open-changed",
-                                        open: false,
-                                      });
-                                      openProjectBoard(project);
-                                    }}
+                                  <SharedTooltipTrigger
+                                    render={
+                                      <Button
+                                        size="icon-xs"
+                                        variant="ghost-muted"
+                                        aria-label={gt`Open board for ${{ project: project.displayName }}`}
+                                        onPointerDown={(event) => event.stopPropagation()}
+                                        onClick={(event) => {
+                                          event.preventDefault();
+                                          event.stopPropagation();
+                                          suppressNextScopeChangeRef.current = true;
+                                          dispatchProjectScopeMenu({
+                                            type: "open-changed",
+                                            open: false,
+                                          });
+                                          openProjectBoard(project);
+                                        }}
+                                      />
+                                    }
+                                    label={
+                                      <SidebarOpenBoardTooltipContent
+                                        environmentId={project.environmentId}
+                                        projectId={project.id}
+                                        projectName={project.displayName}
+                                        openCardCount={openCardCount}
+                                      />
+                                    }
                                   >
                                     <KanbanIcon aria-hidden className="size-3.5" />
-                                  </Button>
+                                  </SharedTooltipTrigger>
                                 }
                                 pin={
                                   canPinProject(project) ? (

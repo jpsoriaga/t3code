@@ -6453,6 +6453,7 @@
   "6e63446be265174c": "Abrir issues",
   "5f8b58f09ec0e44f": "Abrir todos los tableros",
   "2e36dabba90ee918": "Abrir tablero del proyecto",
+  "b866e1959757991e": "Añadir hilo actual al tablero",
   "c239ef746faef305": "Usar T3 Code en otra app (MCP)",
   "c4a57796810f295b": "Abrir flujos de trabajo",
   "cb786d50180baabf": "Abrir uso",
@@ -7671,16 +7672,6 @@
   "2a75a0477e58f02c": ["Proyectos: ", ["projects"]],
   "985e9f1dac7c604e": "Buscar proyectos",
   "c5411f9b4e5753a8": "Buscar proyectos...",
-  "acaeac3ff3ae3f0f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " tarjeta abierta"],
-        "other": [["count"], " tarjetas abiertas"]
-      }
-    ]
-  ],
   "a39800db88f2d5c6": ["Ajustes del proyecto ", ["project"]],
   "67869bdb794465ef": "Resultados de búsqueda de hilos",
   "234faf7d865dd9e7": "No se pudo buscar en los mensajes de los hilos",
@@ -9097,15 +9088,21 @@
   "984c25ffcae69300": "Añadir backend",
   "08570ee0982df89d": "Emparejando...",
   "3bbae7c96b6cbfc3": "Abrir app",
-  "46a23a5e6669798b": "No se pudo actualizar la tarjeta",
-  "f6ce90371707494d": "Error al actualizar la tarjeta.",
+  "36c6b393cbe7d3fc": "Ya está en el tablero",
+  "898123df35e92d3e": "Añadir al tablero",
+  "6caffd6b04590b91": ["Añadir al tablero (", ["column"], ")"],
+  "775a80ceff6ef3ad": "Elegir columna del tablero",
+  "47368d3ac3e0ddc9": "No se pudo añadir la tarjeta",
+  "eb4f49bc4490fa74": "Error al añadir la tarjeta.",
   "3e7c66b9f389de7d": "No se pudo mover la tarjeta",
   "d0d2b6deb4850832": "Error al mover la tarjeta.",
   "7d8013af4cb7c980": "No se pudo eliminar la tarjeta",
   "0b8d92649bb27031": "Error al eliminar la tarjeta.",
   "a14cd05459c6a7aa": "Ruta de navegación del tablero",
   "92e0c20d16914811": "Etiquetas",
+  "b05931f157569956": "Añadir tarjeta",
   "14743fafa86e5729": "Todos los tableros",
+  "5c78ae20b9d5aedf": "Añadir tarjeta",
   "1d716405b9369793": "No se pudo cargar el tablero",
   "9bbecec926c3b695": "Reintentar",
   "f798950d48d715f9": "Aún no hay tarjetas",
@@ -9115,6 +9112,7 @@
   "f00d7aef855de9f8": [["title"], " (archivado)"],
   "e0fee468937fdb90": "¿Qué hay que hacer?",
   "4a237283f0ff41e7": "Detalles opcionales o contexto",
+  "3ca896dc7d505417": "El primer mensaje que envía un hilo iniciado desde esta tarjeta",
   "a4627c1533e29c7d": "Prioridad",
   "c363d5f79223d724": ["Quitar etiqueta ", ["label"]],
   "ca1a08cd631d9a05": "Máximo 5 etiquetas",
@@ -9130,6 +9128,7 @@
   "1bc7a3f48ce7a85b": "Editar tarjeta",
   "3ac8ed47fe50bd34": "Título",
   "2f4ef70d15027bb0": "Notas",
+  "3c6e7b02cb4c62de": "Prompt",
   "db89367b182189de": "Prioridad",
   "166e4903e8ae7b37": "Etiquetas",
   "80d58a3fd4e4212a": "Proyecto",
@@ -9144,20 +9143,51 @@
   ],
   "fa2b2231479fe84d": "Hilo vinculado",
   "82d19e72f239570e": "No hay hilos coincidentes",
-  "5c78ae20b9d5aedf": "Añadir tarjeta",
+  "c8a6233e587d0600": "Prompt copiado",
+  "f6c3c59aa9508c49": "No se pudo copiar el prompt",
   "0af718cc5f192bb4": "Inactivo",
   "6b0458faf9a0a39a": "En ejecución",
   "281abb40310e90ac": "Esperando entrada",
   "7486307de17363eb": "Con error",
   "83d6fe90e4598809": ["Acciones de tarjeta para ", ["title"]],
+  "3ab9e37b9411f0dc": "Marcar como revisada",
+  "a881f20ee1d07f09": "Marcar como hecha",
+  "5f40059a9d7e2d68": "Hecha",
+  "9271f6464e102e5a": "Iniciar hilo",
+  "69cbfb1272fdab0f": "Copiar prompt",
+  "a8a44fa2fe5e6d52": ["Mover tarjeta ", ["title"]],
+  "b7e516bfb83821e4": "Mover a",
+  "989b1deb920c1f70": "Marcar como revisada",
+  "b43a403f5c345ba1": "Hecha",
+  "ff6c392262a3629b": "Iniciar hilo",
+  "7943a27613e9c822": "Copiar prompt",
   "f5b66c481aa3e4df": "Editar",
   "78253300f9f94d2b": "Mover a",
   "aba29e77e52bca46": "Eliminar",
-  "47368d3ac3e0ddc9": "No se pudo añadir la tarjeta",
-  "eb4f49bc4490fa74": "Error al añadir la tarjeta.",
+  "739ddc8af3f10901": "Lista para revisar",
+  "23a8bc6d282c6b72": [
+    "actualizada ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "4fc9e27415880cc4": "Tablero",
   "9eda62107551fc6d": "Todos los proyectos",
   "aa13605b98ce4582": "Haz seguimiento del trabajo pendiente en este proyecto.",
+  "46a23a5e6669798b": "No se pudo actualizar la tarjeta",
+  "f6ce90371707494d": "Error al actualizar la tarjeta.",
+  "cc1db013c74c5606": "No se pudo marcar la tarjeta como revisada",
+  "e04dc7ddd1312199": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " lista para revisar"],
+        "other": [["count"], " listas para revisar"]
+      }
+    ]
+  ],
   "6cb18c6792a92084": ["Añadir tarjeta a ", ["column"]],
   "59467bce3c2d771e": ["Tarjeta ", ["title"], " recogida"],
   "cd87b569264f704f": "Tarjeta recogida",
@@ -9176,6 +9206,73 @@
     },
     " del tablero."
   ],
+  "c854116a8e353184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tarjeta abierta"],
+        "other": [["count"], " tarjetas abiertas"]
+      }
+    ],
+    " · ",
+    [
+      "readyCount",
+      "plural",
+      {
+        "one": [["readyCount"], " lista para revisar"],
+        "other": [["readyCount"], " listas para revisar"]
+      }
+    ]
+  ],
+  "acaeac3ff3ae3f0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tarjeta abierta"],
+        "other": [["count"], " tarjetas abiertas"]
+      }
+    ]
+  ],
+  "2957bf719c599d45": [
+    "Abrir tablero · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tarjeta abierta"],
+        "other": [["count"], " tarjetas abiertas"]
+      }
+    ],
+    " · ",
+    [
+      "readyCount",
+      "plural",
+      {
+        "one": [["readyCount"], " lista para revisar"],
+        "other": [["readyCount"], " listas para revisar"]
+      }
+    ]
+  ],
+  "315298178763c6f8": [
+    "Abrir tablero · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tarjeta abierta"],
+        "other": [["count"], " tarjetas abiertas"]
+      }
+    ]
+  ],
+  "5e445ab5133913fd": [
+    "Abrir tablero de ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "99398ee643acc478": "Por hacer",
   "b23ea4176eda616b": "En curso",
   "7f2fab557c25a6da": "Hecho",
@@ -9183,6 +9280,10 @@
   "b7ef9f0200d20db5": "Baja",
   "e738020d366495de": "Media",
   "1278b2564e8de063": "Alta",
+  "eedfcd52c396c4ca": "No se pudo añadir al tablero",
+  "c04c905fecfdcca5": "Añadido al tablero",
+  "170a65c89426fe11": "No se pudo iniciar el hilo",
+  "dacc56475282c993": "El hilo se inició, pero la tarjeta no se vinculó",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
@@ -11329,7 +11430,6 @@
   "39ca71ea767d048c": "La API del portapapeles no está disponible al copiar el mensaje fallido.",
   "9c010b165435c01c": "No se pudo copiar el mensaje fallido al portapapeles.",
   "ae723392915714b5": "Falló la tarea en segundo plano",
-  "170a65c89426fe11": "No se pudo iniciar el hilo",
   "c88afa0588d3f7a7": "Abrir borrador",
   "5df7a0256a6d139b": "Restaura este prompt cuando se haya respondido a la pregunta del agente.",
   "5608ecc50b01947d": "Las máquinas del stash no pueden ir en una respuesta",
@@ -21049,13 +21149,6 @@
   "47b0ec14afc8d78e": ", con errores",
   "d65c42826207b5ea": ", terminado",
   "ed6d7d499e49f776": ", en curso",
-  "5e445ab5133913fd": [
-    "Abrir tablero de ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "e2d530b6975f1016": "Descartar aviso de actualización del proveedor",
   "3cef7762c22f5fb1": "Descartar hasta que cambie el estado del proveedor",
   "689aaab6a2ebc383": ["Nuevo hilo (", ["shortcut"], ")"],

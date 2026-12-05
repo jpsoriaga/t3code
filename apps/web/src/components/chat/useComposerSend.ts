@@ -1924,6 +1924,7 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       if (!sendQueuesBehindSetup && isCurrentRouteThread()) resetLocalDispatch();
     }
+    return turnStartSucceeded;
   };
 
   const onSendLatest = useStableCallback(onSend);

@@ -3,7 +3,7 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { ChevronDownIcon, KanbanIcon, PlusIcon } from "lucide-react";
-import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo } from "react";
 
 import { cn } from "~/lib/utils";
@@ -12,7 +12,10 @@ import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { ProjectFavicon } from "../ProjectFavicon";
-import { Badge } from "../ui/badge";
+import {
+  SidebarBoardCountBadge,
+  SidebarOpenBoardTooltipContent,
+} from "../board/SidebarBoardCountBadge";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -103,20 +106,11 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           {group.displayName}
         </span>
         {openCardCount > 0 ? (
-          <Badge
-            variant="secondary"
-            size="sm"
-            data-testid="sidebar-project-open-card-count"
-            aria-label={gt`${plural(
-              { count: openCardCount },
-              {
-                one: part`${{ count: openCardCount }} open card`,
-                other: part`${{ count: openCardCount }} open cards`,
-              },
-            )}`}
-          >
-            <span className="tabular-nums">{openCardCount}</span>
-          </Badge>
+          <SidebarBoardCountBadge
+            environmentId={group.environmentId}
+            projectId={group.id}
+            openCardCount={openCardCount}
+          />
         ) : null}
         {dot ? (
           <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
@@ -158,11 +152,12 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             />
           }
           label={
-            <>
-              <T>
-                Open board for <Var>{group.displayName}</Var>
-              </T>
-            </>
+            <SidebarOpenBoardTooltipContent
+              environmentId={group.environmentId}
+              projectId={group.id}
+              projectName={group.displayName}
+              openCardCount={openCardCount}
+            />
           }
         >
           <KanbanIcon aria-hidden />

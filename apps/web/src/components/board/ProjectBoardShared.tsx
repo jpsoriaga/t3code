@@ -32,7 +32,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import type * as Cause from "effect/Cause";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { FilterIcon, PlusIcon, TagIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
@@ -57,6 +57,7 @@ import {
   MenuTrigger,
 } from "~/components/ui/menu";
 import { ScrollArea } from "~/components/ui/scroll-area";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Skeleton } from "~/components/ui/skeleton";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
@@ -103,6 +104,7 @@ export function useSaveBoardCard(environmentId: EnvironmentId) {
         cardId: card.id,
         title: draft.title,
         notes: draft.notes,
+        prompt: draft.prompt,
         priority: draft.priority,
         labels: draft.labels,
         ...(projectChanged ? {} : { threadId: draft.threadId }),
@@ -127,6 +129,7 @@ export function useSaveBoardCard(environmentId: EnvironmentId) {
             ...card,
             title: draft.title,
             notes: draft.notes,
+            prompt: draft.prompt,
             priority: draft.priority,
             labels: draft.labels,
           },
@@ -146,6 +149,87 @@ export function useSaveBoardCard(environmentId: EnvironmentId) {
   }
 
   return save;
+}
+
+export function useReviewBoardCard(environmentId: EnvironmentId) {
+  const gt = useGT();
+  const updateCard = useAtomCommand(projectBoardEnvironment.updateCard);
+  const moveCard = useAtomCommand(projectBoardEnvironment.moveCard);
+
+  async function markReviewed(card: ProjectBoardCard): Promise<boolean> {
+    const result = await updateCard({
+      environmentId,
+      input: {
+        projectId: card.projectId,
+        cardId: card.id,
+        reviewed: true,
+      },
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not mark card reviewed`,
+        description: commandErrorMessage(result, gt`Failed to update card.`),
+      });
+      return false;
+    }
+    return true;
+  }
+
+  async function markDone(card: ProjectBoardCard): Promise<boolean> {
+    const reviewed = await markReviewed(card);
+    if (!reviewed) return false;
+    const moveResult = await moveCard({
+      environmentId,
+      input: {
+        projectId: card.projectId,
+        cardId: card.id,
+        column: "done",
+        beforeCardId: null,
+      },
+    });
+    if (moveResult._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not move card`,
+        description: commandErrorMessage(moveResult, gt`Failed to move card.`),
+      });
+      return false;
+    }
+    return true;
+  }
+
+  return { markReviewed, markDone };
+}
+
+export function BoardReadyToReviewBadge(props: { readonly count: number }) {
+  const gt = useGT();
+  if (props.count <= 0) return null;
+  const label = gt`${plural(
+    { count: props.count },
+    {
+      one: part`${{ count: props.count }} ready to review`,
+      other: part`${{ count: props.count }} ready to review`,
+    },
+  )}`;
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Badge
+          variant="success"
+          size="sm"
+          data-testid="project-board-ready-count"
+          aria-label={label}
+        />
+      }
+      label={label}
+    >
+      <span className="hidden sm:inline">{label}</span>
+      <span aria-hidden className="tabular-nums sm:hidden">
+        {props.count}
+      </span>
+    </SharedTooltipTrigger>
+  );
 }
 
 function isDraggedBelowOverCenter(event: DragOverEvent | DragEndEvent): boolean {
@@ -199,22 +283,27 @@ export function BoardMultiSelectFilter(props: {
 
   return (
     <Menu>
-      <MenuTrigger
+      <SharedTooltipTrigger
         render={
-          <Button size="xs" variant="outline" data-testid={testId}>
-            {icon === "project" ? (
-              <FilterIcon aria-hidden className="size-3.5" />
-            ) : (
-              <TagIcon aria-hidden className="size-3.5" />
-            )}
-            <span>{label}</span>
-            {activeCount > 0 ? (
-              <Badge variant="secondary" size="sm">
-                {activeCount}
-              </Badge>
-            ) : null}
-          </Button>
+          <MenuTrigger
+            render={
+              <Button size="xs" variant="outline" aria-label={label} data-testid={testId}>
+                {icon === "project" ? (
+                  <FilterIcon aria-hidden className="size-3.5" />
+                ) : (
+                  <TagIcon aria-hidden className="size-3.5" />
+                )}
+                <span className="hidden sm:inline">{label}</span>
+                {activeCount > 0 ? (
+                  <Badge variant="secondary" size="sm">
+                    {activeCount}
+                  </Badge>
+                ) : null}
+              </Button>
+            }
+          />
         }
+        label={label}
       />
       <MenuPopup align="end">
         {options.map((option) => (
@@ -277,6 +366,9 @@ function ProjectBoardColumnSection(props: {
   readonly onEdit: (card: ProjectBoardCard) => void;
   readonly onMove: (card: ProjectBoardCard, column: ProjectBoardColumn) => void;
   readonly onDelete: (card: ProjectBoardCard) => void;
+  readonly onStartThread?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onMarkReviewed?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onMarkDone?: ((card: ProjectBoardCard) => void) | undefined;
 }) {
   const gt = useGT();
   const {
@@ -296,6 +388,9 @@ function ProjectBoardColumnSection(props: {
     onEdit,
     onMove,
     onDelete,
+    onStartThread,
+    onMarkReviewed,
+    onMarkDone,
   } = props;
 
   const { setNodeRef, isOver } = useDroppable({
@@ -339,9 +434,17 @@ function ProjectBoardColumnSection(props: {
         >
           <div className="flex min-h-16 flex-col gap-2.5 px-3 pb-3">
             {cards.length === 0 ? (
-              <p className="py-4 text-center text-xs text-muted-foreground">
-                <T>No cards</T>
-              </p>
+              <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border/70 px-3 py-6 text-center">
+                <p className="text-xs text-muted-foreground">
+                  <T>No cards</T>
+                </p>
+                {canCreate && onCreate !== undefined ? (
+                  <Button size="xs" variant="ghost-muted" onClick={() => onCreate(column)}>
+                    <PlusIcon aria-hidden />
+                    <T>Add card</T>
+                  </Button>
+                ) : null}
+              </div>
             ) : (
               cards.map((card) => (
                 <ProjectBoardCardItem
@@ -358,6 +461,9 @@ function ProjectBoardColumnSection(props: {
                   onEdit={onEdit}
                   onMove={onMove}
                   onDelete={onDelete}
+                  onStartThread={onStartThread}
+                  onMarkReviewed={onMarkReviewed}
+                  onMarkDone={onMarkDone}
                 />
               ))
             )}
@@ -388,6 +494,9 @@ export function ProjectBoardColumnsView(props: {
     displayCards: ReadonlyArray<ProjectBoardCard>,
   ) => void;
   readonly onDelete: (card: ProjectBoardCard) => void;
+  readonly onStartThread?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onMarkReviewed?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onMarkDone?: ((card: ProjectBoardCard) => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -407,6 +516,9 @@ export function ProjectBoardColumnsView(props: {
     onMove,
     onDropCard,
     onDelete,
+    onStartThread,
+    onMarkReviewed,
+    onMarkDone,
   } = props;
 
   const [activeCardId, setActiveCardId] = useState<ProjectBoardCardId | null>(null);
@@ -546,6 +658,9 @@ export function ProjectBoardColumnsView(props: {
             onEdit={onEdit}
             onMove={onMove}
             onDelete={onDelete}
+            onStartThread={onStartThread}
+            onMarkReviewed={onMarkReviewed}
+            onMarkDone={onMarkDone}
           />
         ))}
       </div>

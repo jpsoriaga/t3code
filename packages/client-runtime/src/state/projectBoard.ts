@@ -6,6 +6,7 @@ import {
   type ProjectBoardCardId,
   type ProjectBoardColumn,
   type ProjectBoardDeleteCardInput,
+  type ProjectBoardLinkStartedThreadInput,
   type ProjectBoardMoveCardInput,
   type ProjectBoardMoveCardToProjectInput,
   type ProjectBoardUpdateCardInput,
@@ -151,6 +152,33 @@ function settledProjectMoves(
   return remaining.length === moves.length ? moves : remaining;
 }
 
+/**
+ * A card's linked thread finished a turn the user has not reviewed yet: its latest run completed
+ * after the card was last reviewed (or, never reviewed, after the thread was linked), and it is
+ * not running now.
+ */
+export function isProjectBoardCardReadyToReview(
+  card: Pick<ProjectBoardCard, "threadId" | "threadLinkedAt" | "reviewedAt">,
+  thread: {
+    readonly latestRunCompletedAt: string | null;
+    readonly running: boolean;
+  } | null,
+): boolean {
+  if (card.threadId === null || thread === null || thread.running) return false;
+  const completedAt = thread.latestRunCompletedAt;
+  if (completedAt === null) return false;
+  const since = card.reviewedAt ?? card.threadLinkedAt;
+  return since === null || Date.parse(completedAt) > Date.parse(since);
+}
+
+/** The first message of a thread started from a card: its prompt, else its title and notes. */
+export function projectBoardCardThreadPrompt(
+  card: Pick<ProjectBoardCard, "title" | "notes" | "prompt">,
+): string {
+  if (card.prompt?.trim()) return card.prompt;
+  return card.notes?.trim() ? `${card.title}\n\n${card.notes}` : card.title;
+}
+
 /** Each project's Kanban board, per environment. */
 export function createProjectBoardEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
@@ -294,6 +322,46 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
       );
     });
 
+  const linkStartedThread = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:project-board:link-started-thread",
+    tag: WS_METHODS.projectBoardLinkStartedThread,
+    scheduler: commandScheduler,
+    concurrency: serialPerProject,
+    execute: ({
+      projectId: _projectId,
+      ...payload
+    }: WithProjectId<ProjectBoardLinkStartedThreadInput>) =>
+      requestGuarded(WS_METHODS.projectBoardLinkStartedThread, payload),
+  });
+  // Shows the card at the bottom of Doing at once and rolls it back if the link is rejected.
+  const runLinkStartedThreadOptimistically: typeof linkStartedThread.run = (registry, target) =>
+    Effect.suspend(() => {
+      const atom = pendingMoves(target.environmentId);
+      const move: PendingProjectBoardMove = {
+        cardId: target.input.cardId,
+        projectId: target.input.projectId,
+        column: "doing",
+        beforeCardId: null,
+      };
+      registry.update(atom, (moves) => [...moves, move]);
+      return linkStartedThread.run(registry, target).pipe(
+        Effect.onExit((exit) =>
+          Effect.sync(() => {
+            registry.update(atom, (moves) =>
+              Exit.isSuccess(exit)
+                ? moves.map((item) =>
+                    item === move ? { ...move, confirmedAt: exit.value.updatedAt } : item,
+                  )
+                : moves.filter((item) => item !== move),
+            );
+            registry.refresh(refresh(target.environmentId, target.input.projectId));
+            registry.refresh(refreshAll(target.environmentId));
+            registry.refresh(refreshOpenCounts(target.environmentId));
+          }),
+        ),
+      );
+    });
+
   return {
     cards,
     allCards,
@@ -330,6 +398,7 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
     moveCard: { ...moveCard, run: runMoveOptimistically },
     pendingProjectMoves,
     moveCardToProject: { ...moveCardToProject, run: runMoveToProjectOptimistically },
+    linkStartedThread: { ...linkStartedThread, run: runLinkStartedThreadOptimistically },
     deleteCard: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:project-board:delete-card",
       tag: WS_METHODS.projectBoardDeleteCard,

@@ -20,6 +20,7 @@ import {
   type ProjectBoardCreateCardInput,
   type ProjectBoardDeleteCardInput,
   type ProjectBoardError,
+  type ProjectBoardLinkStartedThreadInput,
   type ProjectBoardListCardsInput,
   type ProjectBoardMoveCardInput,
   type ProjectBoardMoveCardToProjectInput,
@@ -52,6 +53,10 @@ export class ProjectBoard extends Context.Service<
     ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
     readonly moveCardToProject: (
       input: ProjectBoardMoveCardToProjectInput,
+    ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
+    /** Links a thread just started from the card and moves the card to the bottom of Doing. */
+    readonly linkStartedThread: (
+      input: ProjectBoardLinkStartedThreadInput,
     ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
     readonly deleteCard: (
       input: ProjectBoardDeleteCardInput,
@@ -147,6 +152,7 @@ const make = Effect.gen(function* () {
       const threadId = input.threadId ?? null;
       if (threadId !== null) yield* requireThreadInProject(input.projectId, threadId);
       const notes = input.notes?.trim() ? input.notes : null;
+      const prompt = input.prompt?.trim() ? input.prompt : null;
       const priority = input.priority ?? "none";
       const labels = normalizeLabels(input.labels ?? []);
       const id = ProjectBoardCardId.make(yield* random.uuidV4());
@@ -158,6 +164,7 @@ const make = Effect.gen(function* () {
           column: input.column,
           title: input.title,
           notes,
+          prompt,
           threadId,
           priority,
           labels,
@@ -176,16 +183,29 @@ const make = Effect.gen(function* () {
       const title = input.title ?? existing.title;
       const notes =
         input.notes === undefined ? existing.notes : input.notes?.trim() ? input.notes : null;
+      const prompt =
+        input.prompt === undefined ? existing.prompt : input.prompt?.trim() ? input.prompt : null;
       const threadId = input.threadId === undefined ? existing.threadId : input.threadId;
       const priority = input.priority ?? existing.priority;
       const labels = input.labels === undefined ? existing.labels : normalizeLabels(input.labels);
       const updatedAt = DateTime.formatIso(yield* DateTime.now);
+      const threadLinkedAt =
+        threadId === null
+          ? null
+          : threadId === existing.threadId
+            ? existing.threadLinkedAt
+            : updatedAt;
+      const reviewedAt =
+        input.reviewed === undefined ? existing.reviewedAt : input.reviewed ? updatedAt : null;
       const updated = yield* cards
         .update({
           cardId: input.cardId,
           title,
           notes,
+          prompt,
           threadId,
+          threadLinkedAt,
+          reviewedAt,
           priority,
           labels,
           updatedAt,
@@ -248,6 +268,21 @@ const make = Effect.gen(function* () {
     return moved.value;
   });
 
+  const linkStartedThread: ProjectBoard["Service"]["linkStartedThread"] = Effect.fn(
+    "ProjectBoard.linkStartedThread",
+  )(function* (input) {
+    const existing = yield* requireCard(input.cardId);
+    yield* requireThreadInProject(existing.projectId, input.threadId);
+    const updatedAt = DateTime.formatIso(yield* DateTime.now);
+    const linked = yield* cards
+      .linkStartedThread({ cardId: input.cardId, threadId: input.threadId, updatedAt })
+      .pipe(Effect.mapError(storageError("ProjectBoard.linkStartedThread")));
+    if (Option.isNone(linked)) {
+      return yield* new ProjectBoardCardNotFoundError({ cardId: input.cardId });
+    }
+    return linked.value;
+  });
+
   const deleteCard: ProjectBoard["Service"]["deleteCard"] = Effect.fn("ProjectBoard.deleteCard")(
     function* (input) {
       const deleted = yield* cards
@@ -267,6 +302,7 @@ const make = Effect.gen(function* () {
     updateCard,
     moveCard,
     moveCardToProject,
+    linkStartedThread,
     deleteCard,
   });
 });

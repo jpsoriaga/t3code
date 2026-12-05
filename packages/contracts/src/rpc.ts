@@ -241,6 +241,7 @@ import {
   ProjectBoardDeleteCardInput,
   ProjectBoardError,
   ProjectBoardListAllCardsInput,
+  ProjectBoardLinkStartedThreadInput,
   ProjectBoardListCardsInput,
   ProjectBoardMoveCardInput,
   ProjectBoardMoveCardToProjectInput,
@@ -761,6 +762,7 @@ export const WS_METHODS = {
   projectBoardUpdateCard: "projectBoard.updateCard",
   projectBoardMoveCard: "projectBoard.moveCard",
   projectBoardMoveCardToProject: "projectBoard.moveCardToProject",
+  projectBoardLinkStartedThread: "projectBoard.linkStartedThread",
   projectBoardDeleteCard: "projectBoard.deleteCard",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
@@ -1696,6 +1698,12 @@ const WsProjectBoardMoveCardRpc = Rpc.make(WS_METHODS.projectBoardMoveCard, {
 
 const WsProjectBoardMoveCardToProjectRpc = Rpc.make(WS_METHODS.projectBoardMoveCardToProject, {
   payload: ProjectBoardMoveCardToProjectInput,
+  success: ProjectBoardCard,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardLinkStartedThreadRpc = Rpc.make(WS_METHODS.projectBoardLinkStartedThread, {
+  payload: ProjectBoardLinkStartedThreadInput,
   success: ProjectBoardCard,
   error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
 });
@@ -2697,6 +2705,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectBoardUpdateCardRpc,
   WsProjectBoardMoveCardRpc,
   WsProjectBoardMoveCardToProjectRpc,
+  WsProjectBoardLinkStartedThreadRpc,
   WsProjectBoardDeleteCardRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,

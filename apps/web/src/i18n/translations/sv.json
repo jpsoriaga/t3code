@@ -6397,6 +6397,7 @@
   "6e63446be265174c": "Öppna ärenden",
   "5f8b58f09ec0e44f": "Öppna alla tavlor",
   "2e36dabba90ee918": "Öppna projekttavla",
+  "b866e1959757991e": "Lägg till aktuell tråd på tavlan",
   "c239ef746faef305": "Använd T3 Code i en annan app (MCP)",
   "c4a57796810f295b": "Öppna arbetsflöden",
   "cb786d50180baabf": "Öppna användning",
@@ -7609,16 +7610,6 @@
   "2a75a0477e58f02c": ["Projekt: ", ["projects"]],
   "985e9f1dac7c604e": "Sök projekt",
   "c5411f9b4e5753a8": "Sök projekt...",
-  "acaeac3ff3ae3f0f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " öppet kort"],
-        "other": [["count"], " öppna kort"]
-      }
-    ]
-  ],
   "a39800db88f2d5c6": ["Projektinställningar för ", ["project"]],
   "67869bdb794465ef": "Sökresultat för trådar",
   "234faf7d865dd9e7": "Kunde inte söka i trådmeddelanden",
@@ -9053,15 +9044,21 @@
   "984c25ffcae69300": "Lägg till backend",
   "08570ee0982df89d": "Parkopplar...",
   "3bbae7c96b6cbfc3": "Öppna app",
-  "46a23a5e6669798b": "Kunde inte uppdatera kort",
-  "f6ce90371707494d": "Det gick inte att uppdatera kortet.",
+  "36c6b393cbe7d3fc": "Redan på tavlan",
+  "898123df35e92d3e": "Lägg till på tavlan",
+  "6caffd6b04590b91": ["Lägg till på tavlan (", ["column"], ")"],
+  "775a80ceff6ef3ad": "Välj tavelkolumn",
+  "47368d3ac3e0ddc9": "Kunde inte lägga till kort",
+  "eb4f49bc4490fa74": "Det gick inte att lägga till kortet.",
   "3e7c66b9f389de7d": "Kunde inte flytta kort",
   "d0d2b6deb4850832": "Det gick inte att flytta kortet.",
   "7d8013af4cb7c980": "Kunde inte ta bort kort",
   "0b8d92649bb27031": "Det gick inte att ta bort kortet.",
   "a14cd05459c6a7aa": "Brödsmulor för tavla",
   "92e0c20d16914811": "Etiketter",
+  "b05931f157569956": "Lägg till kort",
   "14743fafa86e5729": "Alla tavlor",
+  "5c78ae20b9d5aedf": "Lägg till kort",
   "1d716405b9369793": "Kunde inte ladda tavlan",
   "9bbecec926c3b695": "Försök igen",
   "f798950d48d715f9": "Inga kort ännu",
@@ -9071,6 +9068,7 @@
   "f00d7aef855de9f8": [["title"], " (arkiverad)"],
   "e0fee468937fdb90": "Vad behöver göras?",
   "4a237283f0ff41e7": "Valfria detaljer eller sammanhang",
+  "3ca896dc7d505417": "Det första meddelandet som en tråd startad från det här kortet skickar",
   "a4627c1533e29c7d": "Prioritet",
   "c363d5f79223d724": ["Ta bort etikett ", ["label"]],
   "ca1a08cd631d9a05": "Högst 5 etiketter",
@@ -9086,6 +9084,7 @@
   "1bc7a3f48ce7a85b": "Redigera kort",
   "3ac8ed47fe50bd34": "Titel",
   "2f4ef70d15027bb0": "Anteckningar",
+  "3c6e7b02cb4c62de": "Prompt",
   "db89367b182189de": "Prioritet",
   "166e4903e8ae7b37": "Etiketter",
   "80d58a3fd4e4212a": "Projekt",
@@ -9100,20 +9099,51 @@
   ],
   "fa2b2231479fe84d": "Länkad tråd",
   "82d19e72f239570e": "Inga matchande trådar",
-  "5c78ae20b9d5aedf": "Lägg till kort",
+  "c8a6233e587d0600": "Prompt kopierad",
+  "f6c3c59aa9508c49": "Kunde inte kopiera prompt",
   "0af718cc5f192bb4": "Inaktiv",
   "6b0458faf9a0a39a": "Körs",
   "281abb40310e90ac": "Väntar på inmatning",
   "7486307de17363eb": "Fel",
   "83d6fe90e4598809": ["Kortåtgärder för ", ["title"]],
+  "3ab9e37b9411f0dc": "Markera som granskad",
+  "a881f20ee1d07f09": "Markera som klar",
+  "5f40059a9d7e2d68": "Klar",
+  "9271f6464e102e5a": "Starta tråd",
+  "69cbfb1272fdab0f": "Kopiera prompt",
+  "a8a44fa2fe5e6d52": ["Flytta kort ", ["title"]],
+  "b7e516bfb83821e4": "Flytta till",
+  "989b1deb920c1f70": "Markera som granskad",
+  "b43a403f5c345ba1": "Klar",
+  "ff6c392262a3629b": "Starta tråd",
+  "7943a27613e9c822": "Kopiera prompt",
   "f5b66c481aa3e4df": "Redigera",
   "78253300f9f94d2b": "Flytta till",
   "aba29e77e52bca46": "Ta bort",
-  "47368d3ac3e0ddc9": "Kunde inte lägga till kort",
-  "eb4f49bc4490fa74": "Det gick inte att lägga till kortet.",
+  "739ddc8af3f10901": "Redo för granskning",
+  "23a8bc6d282c6b72": [
+    "uppdaterad ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "4fc9e27415880cc4": "Tavla",
   "9eda62107551fc6d": "Alla projekt",
   "aa13605b98ce4582": "Håll koll på väntande arbete för det här projektet.",
+  "46a23a5e6669798b": "Kunde inte uppdatera kort",
+  "f6ce90371707494d": "Det gick inte att uppdatera kortet.",
+  "cc1db013c74c5606": "Kunde inte markera kortet som granskat",
+  "e04dc7ddd1312199": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " redo för granskning"],
+        "other": [["count"], " redo för granskning"]
+      }
+    ]
+  ],
   "6cb18c6792a92084": ["Lägg till kort i ", ["column"]],
   "59467bce3c2d771e": ["Plockade upp kortet ", ["title"]],
   "cd87b569264f704f": "Plockade upp kort",
@@ -9132,6 +9162,73 @@
     },
     " från tavlan."
   ],
+  "c854116a8e353184": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " öppet kort"],
+        "other": [["count"], " öppna kort"]
+      }
+    ],
+    " · ",
+    [
+      "readyCount",
+      "plural",
+      {
+        "one": [["readyCount"], " redo för granskning"],
+        "other": [["readyCount"], " redo för granskning"]
+      }
+    ]
+  ],
+  "acaeac3ff3ae3f0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " öppet kort"],
+        "other": [["count"], " öppna kort"]
+      }
+    ]
+  ],
+  "2957bf719c599d45": [
+    "Öppna tavla · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " öppet kort"],
+        "other": [["count"], " öppna kort"]
+      }
+    ],
+    " · ",
+    [
+      "readyCount",
+      "plural",
+      {
+        "one": [["readyCount"], " redo för granskning"],
+        "other": [["readyCount"], " redo för granskning"]
+      }
+    ]
+  ],
+  "315298178763c6f8": [
+    "Öppna tavla · ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " öppet kort"],
+        "other": [["count"], " öppna kort"]
+      }
+    ]
+  ],
+  "5e445ab5133913fd": [
+    "Öppna tavla för ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "99398ee643acc478": "Att göra",
   "b23ea4176eda616b": "Pågår",
   "7f2fab557c25a6da": "Klart",
@@ -9139,6 +9236,10 @@
   "b7ef9f0200d20db5": "Låg",
   "e738020d366495de": "Medel",
   "1278b2564e8de063": "Hög",
+  "eedfcd52c396c4ca": "Kunde inte lägga till på tavlan",
+  "c04c905fecfdcca5": "Tillagd på tavlan",
+  "170a65c89426fe11": "Kunde inte starta tråden",
+  "dacc56475282c993": "Tråden startades, men kortet kunde inte kopplas",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
@@ -11289,7 +11390,6 @@
   "39ca71ea767d048c": "Urklipps-API:t är inte tillgängligt vid kopiering av det misslyckade meddelandet.",
   "9c010b165435c01c": "Kunde inte kopiera det misslyckade meddelandet till urklipp.",
   "ae723392915714b5": "Bakgrundsuppgiften misslyckades",
-  "170a65c89426fe11": "Kunde inte starta tråden",
   "c88afa0588d3f7a7": "Öppna utkast",
   "5df7a0256a6d139b": "Återställ den här prompten när agentens fråga har besvarats.",
   "5608ecc50b01947d": "Undanlagda datorer kan inte ingå i ett svar",
@@ -20949,13 +21049,6 @@
   "47b0ec14afc8d78e": ", misslyckades",
   "d65c42826207b5ea": ", klar",
   "ed6d7d499e49f776": ", arbetar",
-  "5e445ab5133913fd": [
-    "Öppna tavla för ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "e2d530b6975f1016": "Stäng meddelandet om leverantörsuppdatering",
   "3cef7762c22f5fb1": "Stäng tills leverantörsstatusen ändras",
   "689aaab6a2ebc383": ["Ny tråd (", ["shortcut"], ")"],
