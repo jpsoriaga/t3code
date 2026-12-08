@@ -98,7 +98,8 @@ export const make = Effect.gen(function* () {
     yield* electronApp.setAboutPanelOptions({
       applicationName: environment.displayName,
       applicationVersion: environment.appVersion,
-      version: Option.getOrElse(commitHash, () => "unknown"),
+      // Personal fork marker so this build is distinguishable from upstream T3 Code.
+      version: `fork · ${Option.getOrElse(commitHash, () => "unknown")}`,
     });
 
     if (environment.platform === "win32") {
