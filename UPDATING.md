@@ -1,0 +1,35 @@
+# Updating this fork
+
+This fork (`jpsoriaga/t3code`) adds the project Kanban board on top of upstream
+[`pingdotgg/t3code`](https://github.com/pingdotgg/t3code). The installed app has auto-updates
+off, so it only changes when you rebuild it.
+
+## Pull upstream, rebuild, reinstall
+
+```sh
+cd ~/SideProject/t3code && git checkout main && git pull --ff-only origin main
+git fetch upstream && git merge upstream/main          # resolve conflicts, then commit
+vp i && vp run check:changed                           # board tests run as part of this
+git push origin main
+env -u GITHUB_REPOSITORY -u T3CODE_DESKTOP_UPDATE_REPOSITORY vp run dist:desktop:dmg:arm64
+sh scripts/fork-install-mac.sh                         # then quit T3 Code (Cmd+Q) when ready
+```
+
+`fork-install-mac.sh` waits for T3 Code to quit (it never force-quits), backs up `~/.t3/userdata`
+to `~/.t3/userdata-backup-<timestamp>`, replaces `/Applications/T3 Code.app`, clears the Gatekeeper
+quarantine flag on the unsigned build, and reopens it. An official build it finds there is moved to
+`~/Applications/Old T3 Code.app`, never deleted.
+
+- Merge, don't rebase: `main` is already pushed.
+- Leave `GITHUB_REPOSITORY` / `T3CODE_DESKTOP_UPDATE_REPOSITORY` unset when building. Without them
+  the app ships no update feed (`app-update.yml`), so it can never replace itself with upstream.
+- The About panel reads `fork · <commit>`, so you can check which build you are running.
+
+## Database safety
+
+Your data stays in `~/.t3/userdata`, shared with the official app. The board tables
+(`project_board_cards`) are created and altered at server start with `IF NOT EXISTS` and column
+checks, outside upstream's numbered migrations, so upstream migrations never clash with them.
+Upstream migrations still run on your real database the first time a new build starts, which is
+why the install script takes a backup first. To roll back, quit the app and copy the backup over
+`~/.t3/userdata`.
