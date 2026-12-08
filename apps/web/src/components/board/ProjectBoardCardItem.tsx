@@ -3,7 +3,7 @@ import { CSS } from "@dnd-kit/utilities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   projectBoardCardThreadPrompt,
-  stripMarkdown,
+  projectBoardNotesPreview,
 } from "@t3tools/client-runtime/state/project-board";
 import {
   PROJECT_BOARD_COLUMNS,
@@ -215,7 +215,10 @@ function ProjectBoardCardSurface(
 
   const trimmedQuery = searchQuery.trim();
   const lowerQuery = trimmedQuery.toLowerCase();
-  const strippedNotes = card.notes ? stripMarkdown(card.notes) : "";
+  const notesPreview = card.notes ? projectBoardNotesPreview(card.notes) : [];
+  const codeChipLabel = gt({
+    context: "chip standing in for a code block in a card preview",
+  })`code`;
   const matchingChecklistItem =
     lowerQuery.length > 0
       ? (card.checklist.find((item) => item.text.toLowerCase().includes(lowerQuery)) ?? null)
@@ -516,12 +519,26 @@ function ProjectBoardCardSurface(
         </div>
       ) : null}
 
-      {strippedNotes ? (
+      {notesPreview.length > 0 ? (
         <p
           data-testid="project-board-card-notes"
           className="line-clamp-2 text-xs leading-relaxed text-muted-foreground break-words"
         >
-          {renderHighlightedText(strippedNotes, trimmedQuery)}
+          {notesPreview.map((part, index) => (
+            <Fragment key={part.line}>
+              {index > 0 ? " " : null}
+              {part.type === "code" ? (
+                <span
+                  data-testid="project-board-card-notes-code"
+                  className="inline-block rounded-sm bg-muted px-1 align-[1px] font-mono text-2xs leading-4 text-muted-foreground"
+                >
+                  {codeChipLabel}
+                </span>
+              ) : (
+                renderHighlightedText(part.text, trimmedQuery)
+              )}
+            </Fragment>
+          ))}
         </p>
       ) : null}
 

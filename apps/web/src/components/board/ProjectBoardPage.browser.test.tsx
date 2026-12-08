@@ -62,7 +62,7 @@ const mockState = vi.hoisted(() => ({
   liveThreads: [] as ReadonlyArray<EnvironmentThreadShell>,
   archivedThreads: [] as ReadonlyArray<OrchestrationV2ThreadShell>,
   archivedFetchCalls: [] as Array<ReadonlyArray<EnvironmentId>>,
-  pendingMovesAtom: null as unknown as Atom.Atom<ReadonlyArray<PendingProjectBoardMove>>,
+  pendingMovesAtom: null as unknown as Atom.Writable<ReadonlyArray<PendingProjectBoardMove>>,
   pendingProjectMovesAtom: null as unknown as Atom.Atom<
     ReadonlyArray<PendingProjectBoardProjectMove>
   >,
@@ -561,6 +561,60 @@ describe("ProjectBoardPage", () => {
     });
   });
 
+  it("animates a cross-column move once: a single slide, no exit ghost or enter fade", async () => {
+    using fixture = setup([
+      makeCard("a", "Card A", "todo", 1024),
+      makeCard("b", "Card B", "doing", 1024),
+      makeCard("c", "Card C", "todo", 2048),
+    ]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+    await expect.element(screen.getByText("Card A")).toBeVisible();
+    for (const animation of document.getAnimations()) animation.finish();
+
+    const move: PendingProjectBoardMove = {
+      cardId: cardId("a"),
+      projectId: PROJECT_ID,
+      column: "doing",
+      beforeCardId: null,
+    };
+    const doingColumn = screen.getByTestId("project-board-column-doing");
+    const movedCard = () => doingColumn.element().querySelector<HTMLElement>('[data-card-id="a"]');
+    const cardAnimations = () =>
+      (movedCard()?.getAnimations() ?? []).filter(
+        (animation) => !(animation instanceof CSSTransition),
+      );
+
+    fixture.registry.set(mockState.pendingMovesAtom, [move]);
+    await vi.waitFor(() => expect(movedCard()).not.toBeNull());
+    expect(cardAnimations()).toHaveLength(1);
+    expect(cardAnimations()[0]).not.toBeInstanceOf(CSSAnimation);
+
+    // A later re-render (here another card's move) must not start a second slide for Card A.
+    const firstSlide = cardAnimations()[0];
+    fixture.registry.set(mockState.pendingMovesAtom, [
+      { ...move },
+      { cardId: cardId("c"), projectId: PROJECT_ID, column: "done", beforeCardId: null },
+    ]);
+    await expect
+      .element(screen.getByTestId("project-board-column-done").getByText("Card C"))
+      .toBeVisible();
+    expect(cardAnimations()).toEqual([firstSlide]);
+    expect(
+      screen
+        .getByTestId("project-board-column-todo")
+        .element()
+        .querySelector('[data-testid="project-board-card-exiting"]'),
+    ).toBeNull();
+  });
+
   it("opens the create dialog on N and closes it on Escape", async () => {
     using fixture = setup([makeCard("a", "Card A", "todo", 1024)]);
 
@@ -867,7 +921,7 @@ describe("ProjectBoardPage", () => {
     await expect.element(screen.getByText("Polish sidebar")).toBeVisible();
   });
 
-  it("renders stripped markdown on cards and markdown preview in the edit dialog", async () => {
+  it("renders stripped markdown with code chips on cards and markdown preview in the edit dialog", async () => {
     using fixture = setup([
       makeCard("a", "Docs card", "todo", 1, {
         notes: "# Heading\n\n- First item\n- Second item\n\n```ts\nconst ok = true;\n```",
@@ -884,10 +938,11 @@ describe("ProjectBoardPage", () => {
     );
 
     const preview = screen.getByTestId("project-board-card-notes");
+    await expect.element(preview).toHaveTextContent("Heading First item Second item code");
+    expect(preview.element().textContent).not.toContain("const ok");
     await expect
-      .element(preview)
-      .toHaveTextContent("Heading First item Second item const ok = true;");
-    expect(preview.element().textContent).not.toContain("```");
+      .element(preview.getByTestId("project-board-card-notes-code"))
+      .toHaveTextContent("code");
 
     await screen.getByRole("button", { name: "Card actions for Docs card" }).click();
     await page.getByRole("menuitem", { name: "Edit" }).click();

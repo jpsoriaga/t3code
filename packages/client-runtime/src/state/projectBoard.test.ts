@@ -44,6 +44,7 @@ import {
   placeProjectBoardCard,
   projectBoardCardMatchesSearch,
   projectBoardCardThreadPrompt,
+  projectBoardNotesPreview,
   stripMarkdown,
 } from "./projectBoard.ts";
 
@@ -559,6 +560,32 @@ describe("stripMarkdown", () => {
     expect(stripMarkdown(md)).toBe(
       "Heading Some bold and italic and inline with link and alt quoted line task item numbered item const x = 1; Col A Col B val 1 val 2",
     );
+  });
+});
+
+describe("projectBoardNotesPreview", () => {
+  it("collapses each fenced code block into one code part and merges text around it", () => {
+    const md = [
+      "Repro **steps**:",
+      "run this",
+      "```ts",
+      "const x = 1;",
+      "const y = 2;",
+      "```",
+      "then `check` it",
+      "~~~",
+      "unclosed fence",
+    ].join("\n");
+    expect(projectBoardNotesPreview(md)).toEqual([
+      { type: "text", line: 0, text: "Repro steps: run this" },
+      { type: "code", line: 2 },
+      { type: "text", line: 6, text: "then check it" },
+      { type: "code", line: 7 },
+    ]);
+  });
+
+  it("returns no parts for empty notes", () => {
+    expect(projectBoardNotesPreview("\n  \n")).toEqual([]);
   });
 });
 

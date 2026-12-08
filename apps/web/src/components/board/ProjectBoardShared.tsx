@@ -795,6 +795,22 @@ export function ProjectBoardSkeleton() {
   );
 }
 
+function cancelCardEnterAnimation(element: HTMLElement) {
+  if (typeof element.getAnimations !== "function") return;
+  for (const animation of element.getAnimations()) {
+    if (animation instanceof CSSAnimation && animation.animationName === "board-card-enter") {
+      animation.cancel();
+    }
+  }
+}
+
+function currentTranslate(element: HTMLElement): { x: number; y: number } {
+  const transform = getComputedStyle(element).transform;
+  if (!transform || transform === "none") return { x: 0, y: 0 };
+  const matrix = new DOMMatrixReadOnly(transform);
+  return { x: matrix.m41, y: matrix.m42 };
+}
+
 function prefersReducedMotion(): boolean {
   return (
     typeof window !== "undefined" &&
@@ -810,6 +826,8 @@ function ProjectBoardColumnSection(props: {
   readonly cards: ReadonlyArray<ProjectBoardCard>;
   readonly activeCount: number;
   readonly isDraggingAny: boolean;
+  /** Every card on the board, so a card that moved to another column leaves no exit ghost. */
+  readonly boardCardIds: ReadonlySet<ProjectBoardCardId>;
   readonly archivedDoneCount?: number | undefined;
   readonly showArchived?: boolean | undefined;
   readonly onToggleShowArchived?: (() => void) | undefined;
@@ -852,6 +870,7 @@ function ProjectBoardColumnSection(props: {
     cards,
     activeCount,
     isDraggingAny,
+    boardCardIds,
     archivedDoneCount = 0,
     showArchived = false,
     onToggleShowArchived,
@@ -898,7 +917,9 @@ function ProjectBoardColumnSection(props: {
       if (exitingCards.length > 0) setExitingCards([]);
     } else {
       const nextIds = new Set(cards.map((card) => card.id));
-      const newlyRemoved = prevCards.filter((card) => !nextIds.has(card.id));
+      const newlyRemoved = prevCards.filter(
+        (card) => !nextIds.has(card.id) && !boardCardIds.has(card.id),
+      );
       if (newlyRemoved.length > 0) {
         const newlyRemovedIds = new Set(newlyRemoved.map((card) => card.id));
         setExitingCards((current) => [
@@ -1186,17 +1207,18 @@ export function ProjectBoardColumnsView(props: {
   const [dragPreview, setDragPreview] = useState<PendingProjectBoardMove | null>(null);
   const columnsContainerRef = useRef<HTMLDivElement | null>(null);
   const cardRectsRef = useRef<Map<string, DOMRect>>(new Map());
+  const flipAnimationsRef = useRef<WeakMap<HTMLElement, Animation>>(new WeakMap());
 
   const displayCards =
     dragPreview !== null ? applyProjectBoardMoves(committedCards, [dragPreview]) : committedCards;
   const activeCard =
     activeCardId !== null ? (displayCards.find((card) => card.id === activeCardId) ?? null) : null;
+  const boardCardIds = new Set(displayCards.map((card) => card.id));
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- FLIP animates non-drag card reorders and cross-column moves via WAAPI
   useLayoutEffect(() => {
     const container = columnsContainerRef.current;
     if (container === null) return;
-    const visibleIds = new Set(displayCards.map((card) => card.id));
     const elements = container.querySelectorAll<HTMLElement>(
       '[data-testid="project-board-card"][data-card-id]',
     );
@@ -1205,23 +1227,42 @@ export function ProjectBoardColumnsView(props: {
 
     for (const element of elements) {
       const id = element.dataset.cardId;
-      if (!id || !visibleIds.has(ProjectBoardCardId.make(id))) continue;
-      const rect = element.getBoundingClientRect();
+      if (!id || !boardCardIds.has(ProjectBoardCardId.make(id))) continue;
+      // Measure the layout box without any in-flight transform: an optimistic move and its
+      // server echo re-run this effect mid-animation, and a transformed rect reads as a new move.
+      const visual = element.getBoundingClientRect();
+      const offset = currentTranslate(element);
+      const rect = new DOMRect(
+        visual.left - offset.x,
+        visual.top - offset.y,
+        visual.width,
+        visual.height,
+      );
       nextRects.set(id, rect);
-      if (!animateMoves || typeof element.animate !== "function") continue;
       const previous = cardRectsRef.current.get(id);
       if (previous === undefined) continue;
-      const dx = previous.left - rect.left;
-      const dy = previous.top - rect.top;
-      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
-      element.animate(
-        [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }],
-        { duration: 160, easing: "cubic-bezier(0.2, 0, 0, 1)" },
+      if (Math.abs(previous.left - rect.left) < 1 && Math.abs(previous.top - rect.top) < 1) {
+        continue;
+      }
+      // A known card remounting in another column is a move, not a new card: slide only.
+      cancelCardEnterAnimation(element);
+      if (!animateMoves || typeof element.animate !== "function") continue;
+      const running = flipAnimationsRef.current.get(element);
+      const inFlight = running?.playState === "running";
+      running?.cancel();
+      const dx = previous.left - rect.left + (inFlight ? offset.x : 0);
+      const dy = previous.top - rect.top + (inFlight ? offset.y : 0);
+      flipAnimationsRef.current.set(
+        element,
+        element.animate(
+          [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }],
+          { duration: 160, easing: "cubic-bezier(0.2, 0, 0, 1)" },
+        ),
       );
     }
 
     cardRectsRef.current = nextRects;
-  }, [displayCards, activeCardId]);
+  }, [boardCardIds, activeCardId]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -1433,6 +1474,7 @@ export function ProjectBoardColumnsView(props: {
               cards={columnCards}
               activeCount={activeCount}
               isDraggingAny={activeCardId !== null}
+              boardCardIds={boardCardIds}
               archivedDoneCount={column === "done" ? archivedDoneCount : 0}
               showArchived={column === "done" ? showArchived : false}
               onToggleShowArchived={column === "done" ? onToggleShowArchived : undefined}

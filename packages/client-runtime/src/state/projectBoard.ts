@@ -368,6 +368,36 @@ export function stripMarkdown(text: string): string {
   return stripMarkdownLines(text).join(" ");
 }
 
+/** `line` is the notes line the part starts on, a stable key for rendering. */
+export type ProjectBoardNotesPreviewPart =
+  | { readonly type: "text"; readonly line: number; readonly text: string }
+  | { readonly type: "code"; readonly line: number };
+
+/** Notes as plain text for a short preview, with each fenced code block collapsed to one part. */
+export function projectBoardNotesPreview(
+  text: string,
+): ReadonlyArray<ProjectBoardNotesPreviewPart> {
+  const parts: ProjectBoardNotesPreviewPart[] = [];
+  let inFence = false;
+  for (const [line, rawLine] of text.split(/\r?\n/).entries()) {
+    if (CODE_FENCE_LINE.test(rawLine)) {
+      if (!inFence) parts.push({ type: "code", line });
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence || TABLE_SEPARATOR_LINE.test(rawLine)) continue;
+    const cleaned = stripInlineMarkdown(rawLine);
+    if (!cleaned) continue;
+    const last = parts.at(-1);
+    if (last?.type === "text") {
+      parts[parts.length - 1] = { ...last, text: `${last.text} ${cleaned}` };
+    } else {
+      parts.push({ type: "text", line, text: cleaned });
+    }
+  }
+  return parts;
+}
+
 /** Case-insensitive substring search across title, notes, labels, and checklist items. */
 export function projectBoardCardMatchesSearch(
   card: Pick<ProjectBoardCard, "title" | "notes" | "labels" | "checklist">,
