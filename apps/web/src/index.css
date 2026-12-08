@@ -2779,6 +2779,25 @@ code {
   }
 }
 
+@keyframes board-card-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-5px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+
 .board-card-enter {
   animation: board-card-enter 150ms ease-out;
 }
@@ -2787,9 +2806,14 @@ code {
   animation: board-card-exit 150ms ease-in forwards;
 }
 
+.board-card-shake {
+  animation: board-card-shake 320ms ease-in-out 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .board-card-enter,
-  .board-card-exit {
+  .board-card-exit,
+  .board-card-shake {
     animation: none;
   }
 }

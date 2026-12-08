@@ -10,6 +10,7 @@ import {
   EnvironmentId,
   ProjectBoardCardId,
   ProjectBoardChecklistItemId,
+  ProjectBoardMilestoneId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -18,7 +19,9 @@ import {
   type ProjectBoardCard,
   type ProjectBoardChecklist,
   type ProjectBoardColumn,
+  type ProjectBoardMilestone,
   type ProjectBoardPriority,
+  type ProjectBoardProjectSettings,
 } from "@t3tools/contracts";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -26,6 +29,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import type { SidebarProviderEntry } from "~/components/sidebar/SidebarThreadRow";
 import { SidebarProvider } from "~/components/ui/sidebar";
+import { toastManager } from "~/components/ui/toast";
 import { render } from "../../../test/render";
 import { ProjectBoardPage } from "./ProjectBoardPage";
 
@@ -59,6 +63,7 @@ const DEMO_PROJECTS = [
 
 const mockState = vi.hoisted(() => ({
   cards: [] as ReadonlyArray<ProjectBoardCard>,
+  projectSettings: [] as ReadonlyArray<ProjectBoardProjectSettings>,
   liveThreads: [] as ReadonlyArray<EnvironmentThreadShell>,
   archivedThreads: [] as ReadonlyArray<OrchestrationV2ThreadShell>,
   archivedFetchCalls: [] as Array<ReadonlyArray<EnvironmentId>>,
@@ -137,8 +142,11 @@ vi.mock("~/lib/archivedThreadsState", () => ({
 }));
 
 vi.mock("~/state/query", () => ({
-  useEnvironmentQuery: () => ({
-    data: { cards: mockState.cards },
+  useEnvironmentQuery: (atom: unknown) => ({
+    data:
+      atom && typeof atom === "object" && "kind" in atom && atom.kind === "projectSettings"
+        ? { projects: mockState.projectSettings }
+        : { cards: mockState.cards },
     dataUpdatedAt: 1,
     error: null,
     failure: null,
@@ -165,7 +173,8 @@ vi.mock("~/state/projectBoard", async () => {
   mockState.moveCardToProjectToken = moveCardToProject;
   return {
     projectBoardEnvironment: {
-      cards: () => ({}),
+      cards: () => ({ kind: "cards" }),
+      projectSettings: () => ({ kind: "projectSettings" }),
       pendingMoves: () => mockState.pendingMovesAtom,
       pendingProjectMoves: () => mockState.pendingProjectMovesAtom,
       pendingChecklistEdits: () => mockState.pendingChecklistEditsAtom,
@@ -178,6 +187,11 @@ vi.mock("~/state/projectBoard", async () => {
       moveCardToProject,
       linkStartedThread: { permissionAtom: () => allow },
       deleteCard: { permissionAtom: () => allow },
+      setCardPrefix: { permissionAtom: () => allow },
+      createMilestone: { permissionAtom: () => allow },
+      renameMilestone: { permissionAtom: () => allow },
+      moveMilestone: { permissionAtom: () => allow },
+      deleteMilestone: { permissionAtom: () => allow },
     },
   };
 });
@@ -238,6 +252,8 @@ function makeCard(
   column: ProjectBoardColumn,
   position: number,
   options: {
+    readonly refPrefix?: string;
+    readonly refNumber?: number;
     readonly notes?: string | null;
     readonly threadId?: ThreadId | null;
     readonly threadLinkedAt?: string | null;
@@ -246,6 +262,8 @@ function makeCard(
     readonly priority?: ProjectBoardPriority;
     readonly labels?: ReadonlyArray<string>;
     readonly checklist?: ProjectBoardChecklist;
+    readonly milestoneId?: ProjectBoardMilestoneId | null;
+    readonly blockedBy?: ReadonlyArray<ProjectBoardCardId>;
     readonly doneAt?: string | null;
     readonly archivedAt?: string | null;
   } = {},
@@ -253,6 +271,8 @@ function makeCard(
   return {
     id: cardId(id),
     projectId: PROJECT_ID,
+    refPrefix: options.refPrefix ?? "DP",
+    refNumber: options.refNumber ?? position,
     column,
     position,
     title,
@@ -264,6 +284,8 @@ function makeCard(
     priority: options.priority ?? "none",
     labels: options.labels ?? [],
     checklist: options.checklist ?? [],
+    milestoneId: options.milestoneId ?? null,
+    blockedBy: options.blockedBy ?? [],
     doneAt: options.doneAt ?? null,
     archivedAt: options.archivedAt ?? null,
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -329,12 +351,15 @@ function setup(
     readonly liveThreads?: ReadonlyArray<EnvironmentThreadShell>;
     readonly archivedThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
     readonly providerEntries?: ReadonlyMap<string, SidebarProviderEntry>;
+    readonly projectSettings?: ReadonlyArray<ProjectBoardProjectSettings>;
   } = {},
 ) {
   window.localStorage.removeItem(`t3code:board-label-filter:${ENVIRONMENT_ID}:${PROJECT_ID}`);
   window.localStorage.removeItem(`t3code:board-show-archived:${ENVIRONMENT_ID}:${PROJECT_ID}`);
   window.localStorage.removeItem(`t3code:board-all-projects-last-project:v1:${ENVIRONMENT_ID}`);
+  window.localStorage.removeItem("t3code:board-milestone-collapsed:v1");
   mockState.cards = cards;
+  mockState.projectSettings = options.projectSettings ?? [];
   mockState.liveThreads = options.liveThreads ?? [];
   mockState.archivedThreads = options.archivedThreads ?? [];
   mockState.archivedFetchCalls = [];
@@ -365,7 +390,7 @@ describe("ProjectBoardPage", () => {
       [
         makeCard("a", "Card A", "todo", 999),
         makeCard("b", "Card B", "todo", 1),
-        makeCard("c", "Card C", "doing", 10),
+        makeCard("c", "Card C", "building", 10),
       ],
       {
         pendingMoves: [
@@ -390,7 +415,7 @@ describe("ProjectBoardPage", () => {
     );
     expect(titles).toEqual(["Card A", "Card C", "Card B"]);
 
-    const doingColumn = screen.getByTestId("project-board-column-doing");
+    const doingColumn = screen.getByTestId("project-board-column-building");
     await expect.element(doingColumn.getByText("No cards")).toBeVisible();
     expect(mockState.archivedFetchCalls.every((ids) => ids.length === 0)).toBe(true);
   });
@@ -528,7 +553,7 @@ describe("ProjectBoardPage", () => {
   it("calls moveCard with beforeCardId null via the Move to menu", async () => {
     using fixture = setup([
       makeCard("a", "Card A", "todo", 1024),
-      makeCard("b", "Card B", "doing", 1024),
+      makeCard("b", "Card B", "building", 1024),
     ]);
 
     await using screen = await render(
@@ -544,7 +569,7 @@ describe("ProjectBoardPage", () => {
     const moveToItem = page.getByRole("menuitem", { name: "Move to" });
     await expect.element(moveToItem).toBeVisible();
     await userEvent.hover(moveToItem);
-    const doingOption = page.getByRole("menuitem", { name: "Doing" });
+    const doingOption = page.getByRole("menuitem", { name: "Building" });
     await expect.element(doingOption).toBeVisible();
     await userEvent.click(doingOption);
 
@@ -554,7 +579,7 @@ describe("ProjectBoardPage", () => {
         input: {
           projectId: PROJECT_ID,
           cardId: cardId("a"),
-          column: "doing",
+          column: "building",
           beforeCardId: null,
         },
       });
@@ -564,7 +589,7 @@ describe("ProjectBoardPage", () => {
   it("animates a cross-column move once: a single slide, no exit ghost or enter fade", async () => {
     using fixture = setup([
       makeCard("a", "Card A", "todo", 1024),
-      makeCard("b", "Card B", "doing", 1024),
+      makeCard("b", "Card B", "building", 1024),
       makeCard("c", "Card C", "todo", 2048),
     ]);
 
@@ -582,10 +607,10 @@ describe("ProjectBoardPage", () => {
     const move: PendingProjectBoardMove = {
       cardId: cardId("a"),
       projectId: PROJECT_ID,
-      column: "doing",
+      column: "building",
       beforeCardId: null,
     };
-    const doingColumn = screen.getByTestId("project-board-column-doing");
+    const doingColumn = screen.getByTestId("project-board-column-building");
     const movedCard = () => doingColumn.element().querySelector<HTMLElement>('[data-card-id="a"]');
     const cardAnimations = () =>
       (movedCard()?.getAnimations() ?? []).filter(
@@ -667,6 +692,7 @@ describe("ProjectBoardPage", () => {
           priority: "none",
           labels: [],
           checklist: [],
+          milestoneId: null,
         },
       });
     });
@@ -675,11 +701,11 @@ describe("ProjectBoardPage", () => {
   it("marks idle completed linked cards ready to review, excludes running ones, and calls updateCard on Mark reviewed", async () => {
     using fixture = setup(
       [
-        makeCard("ready-card", "Ready card", "doing", 1024, {
+        makeCard("ready-card", "Ready card", "building", 1024, {
           threadId: threadId("thread-ready"),
           threadLinkedAt: "2026-01-01T10:00:00.000Z",
         }),
-        makeCard("running-card", "Running card", "doing", 2048, {
+        makeCard("running-card", "Running card", "building", 2048, {
           threadId: threadId("thread-running"),
           threadLinkedAt: "2026-01-01T10:00:00.000Z",
         }),
@@ -854,7 +880,7 @@ describe("ProjectBoardPage", () => {
       { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
     );
 
-    const quickAdd = screen.getByTestId("project-board-quick-add-doing");
+    const quickAdd = screen.getByTestId("project-board-quick-add-building");
     await userEvent.click(quickAdd);
     await userEvent.type(quickAdd, "Ship search #ui !high #board{Enter}");
 
@@ -863,7 +889,7 @@ describe("ProjectBoardPage", () => {
         environmentId: ENVIRONMENT_ID,
         input: {
           projectId: PROJECT_ID,
-          column: "doing",
+          column: "building",
           title: "Ship search",
           priority: "high",
           labels: ["ui", "board"],
@@ -888,7 +914,7 @@ describe("ProjectBoardPage", () => {
           { id: ProjectBoardChecklistItemId.make("c1"), text: "Verify PKCE", done: false },
         ],
       }),
-      makeCard("b", "Polish sidebar", "doing", 1),
+      makeCard("b", "Polish sidebar", "building", 1),
     ]);
 
     await using screen = await render(
@@ -1029,7 +1055,7 @@ describe("ProjectBoardPage", () => {
     await screen.getByTestId("project-board-copy-markdown").click();
     await vi.waitFor(() => {
       expect(writeText).toHaveBeenCalledWith(
-        "## To do\n- [ ] Fix login (high, #bug)\n\n## Doing\n_No cards_\n\n## Done\n- [x] Shipped",
+        "## To do\n- [ ] DP-1 Fix login (high, #bug)\n\n## Building\n_No cards_\n\n## Review\n_No cards_\n\n## Done\n- [x] DP-1 Shipped",
       );
     });
     writeText.mockRestore();
@@ -1039,7 +1065,7 @@ describe("ProjectBoardPage", () => {
     using fixture = setup([
       makeCard("a", "First todo", "todo", 1),
       makeCard("b", "Second todo", "todo", 2),
-      makeCard("c", "First doing", "doing", 1),
+      makeCard("c", "First doing", "building", 1),
     ]);
 
     await using screen = await render(
@@ -1084,5 +1110,136 @@ describe("ProjectBoardPage", () => {
     const dialog = page.getByRole("dialog");
     await expect.element(dialog).toBeVisible();
     await expect.element(dialog.getByLabelText("Title")).toHaveValue("Clickable card");
+  });
+
+  it("shows card refs on cards and in the edit dialog header", async () => {
+    using fixture = setup([
+      makeCard("a", "Build login", "todo", 1, { refPrefix: "T3", refNumber: 12 }),
+    ]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    const cardRef = screen.getByTestId("project-board-card-ref");
+    await expect.element(cardRef).toHaveTextContent("T3-12");
+
+    await screen.getByText("Build login").click();
+    const dialogRef = page.getByTestId("project-board-card-dialog-ref");
+    await expect.element(dialogRef).toHaveTextContent("T3-12");
+  });
+
+  it("groups Todo cards under collapsible milestone headers and shows milestone chips in other columns", async () => {
+    const m1: ProjectBoardMilestone = {
+      id: ProjectBoardMilestoneId.make("m-1"),
+      projectId: PROJECT_ID,
+      name: "v1.2",
+      position: 1024,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    const mEmpty: ProjectBoardMilestone = {
+      id: ProjectBoardMilestoneId.make("m-2"),
+      projectId: PROJECT_ID,
+      name: "v1.3",
+      position: 2048,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    using fixture = setup(
+      [
+        makeCard("a", "Milestone todo", "todo", 1, { milestoneId: m1.id }),
+        makeCard("b", "Ungrouped todo", "todo", 2),
+        makeCard("c", "Active feature", "building", 1, { milestoneId: m1.id }),
+      ],
+      {
+        projectSettings: [{ projectId: PROJECT_ID, cardPrefix: "T3", milestones: [m1, mEmpty] }],
+      },
+    );
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    const m1Header = screen.container.querySelector<HTMLButtonElement>(
+      `[data-testid="project-board-milestone-header"][data-milestone-id="${m1.id}"]`,
+    )!;
+    const mEmptyHeader = screen.container.querySelector<HTMLButtonElement>(
+      `[data-testid="project-board-milestone-header"][data-milestone-id="${mEmpty.id}"]`,
+    )!;
+    const noneHeader = screen.container.querySelector<HTMLButtonElement>(
+      `[data-testid="project-board-milestone-header"][data-milestone-id="none"]`,
+    )!;
+    expect(m1Header.textContent).toContain("v1.2 · 1");
+    expect(mEmptyHeader.textContent).toContain("v1.3 · 0");
+    expect(noneHeader.textContent).toContain("No milestone · 1");
+    await expect.element(screen.getByText("Milestone todo")).toBeVisible();
+
+    // Start all button is rendered disabled
+    const startAllButton = screen.container.querySelector<HTMLButtonElement>(
+      '[data-testid="project-board-milestone-start-all"]',
+    )!;
+    expect(startAllButton.disabled).toBe(true);
+
+    // Building card displays milestone chip
+    await expect
+      .element(screen.getByTestId("project-board-card-milestone-chip"))
+      .toHaveTextContent("v1.2");
+
+    // Collapsing v1.2 hides its card and persists to localStorage
+    m1Header.click();
+    await expect.element(screen.getByText("Milestone todo")).not.toBeInTheDocument();
+    expect(window.localStorage.getItem("t3code:board-milestone-collapsed:v1")).toContain("m-1");
+  });
+
+  it("shows blocked badge and prevents moving a blocked card into Building with a toast", async () => {
+    const toastSpy = vi.spyOn(toastManager, "add");
+    using fixture = setup([
+      makeCard("blocker", "Auth backend", "building", 1, { refPrefix: "T3", refNumber: 45 }),
+      makeCard("blocked", "Login UI", "todo", 1, {
+        refPrefix: "T3",
+        refNumber: 12,
+        blockedBy: [cardId("blocker")],
+      }),
+    ]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    await expect
+      .element(screen.getByTestId("project-board-card-blocked-badge"))
+      .toHaveTextContent("Blocked by T3-45 · Building");
+
+    // Trigger Move to -> Building via the card's quick Move menu
+    const moveTrigger = screen.getByRole("button", { name: "Move card Login UI" });
+    await moveTrigger.click();
+    const buildingOption = page.getByRole("menuitem", { name: "Building" });
+    await buildingOption.click();
+
+    expect(mockState.moveCard).not.toHaveBeenCalled();
+    expect(toastSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "T3-12 is blocked by T3-45 (Building)",
+      }),
+    );
+    const blockedArticle = screen.container.querySelector<HTMLElement>('[data-card-id="blocked"]')!;
+    expect(blockedArticle.dataset.shaking).toBe("true");
+    toastSpy.mockRestore();
   });
 });

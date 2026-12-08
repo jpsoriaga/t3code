@@ -1,4 +1,6 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { IsoDateTime, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
@@ -10,14 +12,58 @@ export const PROJECT_BOARD_CARD_MAX_LABELS = 5;
 export const PROJECT_BOARD_CHECKLIST_ITEM_MAX_LENGTH = 500;
 export const PROJECT_BOARD_CARD_MAX_CHECKLIST_ITEMS = 100;
 export const PROJECT_BOARD_AUTO_ARCHIVE_DAYS = 7;
+export const PROJECT_BOARD_CARD_PREFIX_MAX_LENGTH = 6;
+export const PROJECT_BOARD_CARD_PREFIX_PATTERN = /^[A-Z0-9]{1,6}$/;
+export const PROJECT_BOARD_CARD_PREFIX_FALLBACK = "PB";
+export const PROJECT_BOARD_MILESTONE_NAME_MAX_LENGTH = 64;
+export const PROJECT_BOARD_CARD_MAX_BLOCKERS = 20;
 
 export const ProjectBoardCardId = TrimmedNonEmptyString.check(Schema.isMaxLength(64)).pipe(
   Schema.brand("ProjectBoardCardId"),
 );
 export type ProjectBoardCardId = typeof ProjectBoardCardId.Type;
 
-/** Fixed columns, in board order. */
-export const PROJECT_BOARD_COLUMNS = ["todo", "doing", "done"] as const;
+export const ProjectBoardCardPrefix = Schema.String.pipe(
+  Schema.decodeTo(
+    Schema.String.check(Schema.isPattern(PROJECT_BOARD_CARD_PREFIX_PATTERN)),
+    SchemaTransformation.transformEffect({
+      decode: (value) => Effect.succeed(value.trim().toUpperCase()),
+      encode: (value) => Effect.succeed(value),
+    }),
+  ),
+);
+export type ProjectBoardCardPrefix = typeof ProjectBoardCardPrefix.Type;
+
+export const ProjectBoardMilestoneId = TrimmedNonEmptyString.check(Schema.isMaxLength(64)).pipe(
+  Schema.brand("ProjectBoardMilestoneId"),
+);
+export type ProjectBoardMilestoneId = typeof ProjectBoardMilestoneId.Type;
+
+export const ProjectBoardMilestoneName = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(PROJECT_BOARD_MILESTONE_NAME_MAX_LENGTH),
+);
+export type ProjectBoardMilestoneName = typeof ProjectBoardMilestoneName.Type;
+
+export const ProjectBoardMilestone = Schema.Struct({
+  id: ProjectBoardMilestoneId,
+  projectId: ProjectId,
+  name: ProjectBoardMilestoneName,
+  position: Schema.Number,
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+export type ProjectBoardMilestone = typeof ProjectBoardMilestone.Type;
+
+export const ProjectBoardCardBlockers = Schema.Array(ProjectBoardCardId).check(
+  Schema.isMaxLength(PROJECT_BOARD_CARD_MAX_BLOCKERS),
+);
+export type ProjectBoardCardBlockers = typeof ProjectBoardCardBlockers.Type;
+
+/**
+ * Fixed columns, in board order. Building holds cards an agent is working on; Review holds cards
+ * whose agent finished and wait on the user.
+ */
+export const PROJECT_BOARD_COLUMNS = ["todo", "building", "review", "done"] as const;
 export const ProjectBoardColumn = Schema.Literals(PROJECT_BOARD_COLUMNS);
 export type ProjectBoardColumn = typeof ProjectBoardColumn.Type;
 
@@ -71,6 +117,8 @@ export type ProjectBoardChecklist = typeof ProjectBoardChecklist.Type;
 export const ProjectBoardCard = Schema.Struct({
   id: ProjectBoardCardId,
   projectId: ProjectId,
+  refPrefix: ProjectBoardCardPrefix,
+  refNumber: Schema.Int,
   column: ProjectBoardColumn,
   /** Order within the column, ascending. Sparse, so a card can later slot between two others. */
   position: Schema.Number,
@@ -85,12 +133,58 @@ export const ProjectBoardCard = Schema.Struct({
   priority: ProjectBoardPriority,
   labels: ProjectBoardCardLabels,
   checklist: ProjectBoardChecklist,
+  milestoneId: Schema.NullOr(ProjectBoardMilestoneId),
+  blockedBy: ProjectBoardCardBlockers,
   doneAt: Schema.NullOr(IsoDateTime),
   archivedAt: Schema.NullOr(IsoDateTime),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
 export type ProjectBoardCard = typeof ProjectBoardCard.Type;
+
+export const ProjectBoardProjectSettings = Schema.Struct({
+  projectId: ProjectId,
+  cardPrefix: ProjectBoardCardPrefix,
+  milestones: Schema.Array(ProjectBoardMilestone),
+});
+export type ProjectBoardProjectSettings = typeof ProjectBoardProjectSettings.Type;
+
+export const ProjectBoardListProjectSettingsInput = Schema.Struct({});
+export type ProjectBoardListProjectSettingsInput = typeof ProjectBoardListProjectSettingsInput.Type;
+
+export const ProjectBoardProjectSettingsList = Schema.Struct({
+  projects: Schema.Array(ProjectBoardProjectSettings),
+});
+export type ProjectBoardProjectSettingsList = typeof ProjectBoardProjectSettingsList.Type;
+
+export const ProjectBoardSetCardPrefixInput = Schema.Struct({
+  projectId: ProjectId,
+  prefix: ProjectBoardCardPrefix,
+});
+export type ProjectBoardSetCardPrefixInput = typeof ProjectBoardSetCardPrefixInput.Type;
+
+export const ProjectBoardCreateMilestoneInput = Schema.Struct({
+  projectId: ProjectId,
+  name: ProjectBoardMilestoneName,
+});
+export type ProjectBoardCreateMilestoneInput = typeof ProjectBoardCreateMilestoneInput.Type;
+
+export const ProjectBoardRenameMilestoneInput = Schema.Struct({
+  milestoneId: ProjectBoardMilestoneId,
+  name: ProjectBoardMilestoneName,
+});
+export type ProjectBoardRenameMilestoneInput = typeof ProjectBoardRenameMilestoneInput.Type;
+
+export const ProjectBoardMoveMilestoneInput = Schema.Struct({
+  milestoneId: ProjectBoardMilestoneId,
+  beforeMilestoneId: Schema.NullOr(ProjectBoardMilestoneId),
+});
+export type ProjectBoardMoveMilestoneInput = typeof ProjectBoardMoveMilestoneInput.Type;
+
+export const ProjectBoardDeleteMilestoneInput = Schema.Struct({
+  milestoneId: ProjectBoardMilestoneId,
+});
+export type ProjectBoardDeleteMilestoneInput = typeof ProjectBoardDeleteMilestoneInput.Type;
 
 export const ProjectBoardListCardsInput = Schema.Struct({
   projectId: ProjectId,
@@ -134,6 +228,7 @@ export const ProjectBoardCreateCardInput = Schema.Struct({
       Schema.Struct({ text: ProjectBoardChecklistItemText, done: Schema.Boolean }),
     ).check(Schema.isMaxLength(PROJECT_BOARD_CARD_MAX_CHECKLIST_ITEMS)),
   ),
+  milestoneId: Schema.optionalKey(Schema.NullOr(ProjectBoardMilestoneId)),
 });
 export type ProjectBoardCreateCardInput = typeof ProjectBoardCreateCardInput.Type;
 
@@ -147,17 +242,21 @@ export const ProjectBoardUpdateCardInput = Schema.Struct({
   labels: Schema.optionalKey(ProjectBoardCardLabels),
   /** True stamps `reviewedAt` with the server's time; false clears it. */
   reviewed: Schema.optionalKey(Schema.Boolean),
+  milestoneId: Schema.optionalKey(Schema.NullOr(ProjectBoardMilestoneId)),
+  blockedBy: Schema.optionalKey(ProjectBoardCardBlockers),
 });
 export type ProjectBoardUpdateCardInput = typeof ProjectBoardUpdateCardInput.Type;
 
 /**
  * Places a card in `column`, directly above `beforeCardId`. Omitted or null places it at the
- * bottom. Works within a column too, to reorder.
+ * bottom. Works within a column too, to reorder. When `milestoneId` is present, sets it in the
+ * same transaction as the move.
  */
 export const ProjectBoardMoveCardInput = Schema.Struct({
   cardId: ProjectBoardCardId,
   column: ProjectBoardColumn,
   beforeCardId: Schema.optionalKey(Schema.NullOr(ProjectBoardCardId)),
+  milestoneId: Schema.optionalKey(Schema.NullOr(ProjectBoardMilestoneId)),
 });
 export type ProjectBoardMoveCardInput = typeof ProjectBoardMoveCardInput.Type;
 
@@ -173,7 +272,7 @@ export type ProjectBoardMoveCardToProjectInput = typeof ProjectBoardMoveCardToPr
 
 /**
  * Records a thread just started from the card: links it and moves the card to the bottom of
- * Doing, in one step.
+ * Building, in one step.
  */
 export const ProjectBoardLinkStartedThreadInput = Schema.Struct({
   cardId: ProjectBoardCardId,
@@ -258,6 +357,110 @@ export function applyProjectBoardChecklistEdit(
   }
 }
 
+/**
+ * A card's linked thread finished a turn the user has not reviewed yet: its latest run completed
+ * after the card was last reviewed (or, never reviewed, after the thread was linked), and it is
+ * not running now. Server and clients share it, so the board and the startup column migration
+ * agree on which cards wait for review.
+ */
+export function isProjectBoardCardReadyToReview(
+  card: Pick<ProjectBoardCard, "threadId" | "threadLinkedAt" | "reviewedAt">,
+  thread: {
+    readonly latestRunCompletedAt: string | null;
+    readonly running: boolean;
+  } | null,
+): boolean {
+  if (card.threadId === null || thread === null || thread.running) return false;
+  const completedAt = thread.latestRunCompletedAt;
+  if (completedAt === null) return false;
+  const since = card.reviewedAt ?? card.threadLinkedAt;
+  return since === null || Date.parse(completedAt) > Date.parse(since);
+}
+
+export function formatProjectBoardCardRef(
+  card: Pick<ProjectBoardCard, "refPrefix" | "refNumber">,
+): string {
+  return `${card.refPrefix}-${card.refNumber}`;
+}
+
+/**
+ * Derives a default card prefix from a project title: uppercase initials of words (split on
+ * whitespace, `-`, `_`, `.`, `/` and camelCase boundaries), alphanumerics only, max 4. When fewer
+ * than 2 chars, uses the first 2 alphanumerics of the title uppercased; falls back to `"PB"`.
+ */
+export function defaultProjectBoardCardPrefix(projectTitle: string): ProjectBoardCardPrefix {
+  const words = projectTitle
+    .split(/[\s\-_./]+/)
+    .flatMap((token) => token.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/))
+    .map((word) => word.replace(/[^A-Za-z0-9]/g, ""))
+    .filter((word) => word.length > 0);
+
+  const initials = words
+    .map((word) => word[0]!)
+    .join("")
+    .toUpperCase()
+    .slice(0, 4);
+  if (initials.length >= 2) {
+    return initials;
+  }
+
+  const alnum = projectTitle.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  if (alnum.length > 0) {
+    return alnum.slice(0, 2);
+  }
+  return PROJECT_BOARD_CARD_PREFIX_FALLBACK;
+}
+
+/**
+ * Blockers of `card` that are not in Done (archived Done cards count as Done; unknown ids are
+ * ignored). Preserves the order of `card.blockedBy`.
+ */
+export function openProjectBoardBlockers<T extends Pick<ProjectBoardCard, "column">>(
+  card: Pick<ProjectBoardCard, "blockedBy">,
+  cardsById: ReadonlyMap<ProjectBoardCardId, T>,
+): ReadonlyArray<T> {
+  const open: T[] = [];
+  for (const blockerId of card.blockedBy) {
+    const blocker = cardsById.get(blockerId);
+    if (blocker !== undefined && blocker.column !== "done") {
+      open.push(blocker);
+    }
+  }
+  return open;
+}
+
+/**
+ * True when setting `cardId.blockedBy = blockerIds` would introduce a cycle in the dependency
+ * graph (including blocking a card on itself).
+ */
+export function projectBoardBlockersCreateCycle(
+  cards: ReadonlyArray<Pick<ProjectBoardCard, "id" | "blockedBy">>,
+  cardId: ProjectBoardCardId,
+  blockerIds: ReadonlyArray<ProjectBoardCardId>,
+): boolean {
+  const edges = new Map<ProjectBoardCardId, ReadonlyArray<ProjectBoardCardId>>();
+  for (const card of cards) {
+    edges.set(card.id, card.blockedBy);
+  }
+  const visited = new Set<ProjectBoardCardId>();
+  const stack: ProjectBoardCardId[] = [...blockerIds];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    if (current === cardId) return true;
+    if (visited.has(current)) continue;
+    visited.add(current);
+    const next = edges.get(current);
+    if (next !== undefined) {
+      for (const dep of next) {
+        if (!visited.has(dep)) {
+          stack.push(dep);
+        }
+      }
+    }
+  }
+  return false;
+}
+
 export const ProjectBoardDeleteCardInput = Schema.Struct({
   cardId: ProjectBoardCardId,
 });
@@ -317,6 +520,51 @@ export class ProjectBoardCardNotDoneError extends Schema.TaggedError<ProjectBoar
   }
 }
 
+export class ProjectBoardMilestoneNotFoundError extends Schema.TaggedError<ProjectBoardMilestoneNotFoundError>()(
+  "ProjectBoardMilestoneNotFoundError",
+  { milestoneId: ProjectBoardMilestoneId },
+) {
+  override get message(): string {
+    return "This milestone no longer exists.";
+  }
+}
+
+export class ProjectBoardMilestoneNotInProjectError extends Schema.TaggedError<ProjectBoardMilestoneNotInProjectError>()(
+  "ProjectBoardMilestoneNotInProjectError",
+  { projectId: ProjectId, milestoneId: ProjectBoardMilestoneId },
+) {
+  override get message(): string {
+    return "That milestone is not part of this project.";
+  }
+}
+
+export class ProjectBoardInvalidBlockerError extends Schema.TaggedError<ProjectBoardInvalidBlockerError>()(
+  "ProjectBoardInvalidBlockerError",
+  { cardId: ProjectBoardCardId, blockerCardId: ProjectBoardCardId },
+) {
+  override get message(): string {
+    return "A card can only be blocked by another card in the same project.";
+  }
+}
+
+export class ProjectBoardDependencyCycleError extends Schema.TaggedError<ProjectBoardDependencyCycleError>()(
+  "ProjectBoardDependencyCycleError",
+  { cardId: ProjectBoardCardId, blockerCardId: ProjectBoardCardId },
+) {
+  override get message(): string {
+    return "Adding that blocker would create a circular dependency.";
+  }
+}
+
+export class ProjectBoardCardBlockedError extends Schema.TaggedError<ProjectBoardCardBlockedError>()(
+  "ProjectBoardCardBlockedError",
+  { cardId: ProjectBoardCardId, blockerCardIds: Schema.Array(ProjectBoardCardId) },
+) {
+  override get message(): string {
+    return "This card is blocked by another card that is not done yet.";
+  }
+}
+
 export class ProjectBoardStorageError extends Schema.TaggedError<ProjectBoardStorageError>()(
   "ProjectBoardStorageError",
   {
@@ -335,6 +583,11 @@ export const ProjectBoardError = Schema.Union([
   ProjectBoardThreadNotInProjectError,
   ProjectBoardInvalidMoveError,
   ProjectBoardCardNotDoneError,
+  ProjectBoardMilestoneNotFoundError,
+  ProjectBoardMilestoneNotInProjectError,
+  ProjectBoardInvalidBlockerError,
+  ProjectBoardDependencyCycleError,
+  ProjectBoardCardBlockedError,
   ProjectBoardStorageError,
 ]);
 export type ProjectBoardError = typeof ProjectBoardError.Type;

@@ -10,26 +10,45 @@ import * as Option from "effect/Option";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
   applyProjectBoardChecklistEdit,
+  defaultProjectBoardCardPrefix,
+  isProjectBoardCardReadyToReview,
+  openProjectBoardBlockers,
+  projectBoardBlockersCreateCycle,
+  ProjectBoardCardBlockedError,
   ProjectBoardCardId,
   ProjectBoardCardNotDoneError,
-  ProjectBoardChecklistItemId,
   ProjectBoardCardNotFoundError,
+  ProjectBoardChecklistItemId,
+  ProjectBoardDependencyCycleError,
+  ProjectBoardInvalidBlockerError,
   ProjectBoardInvalidMoveError,
+  ProjectBoardMilestoneId,
+  ProjectBoardMilestoneNotFoundError,
+  ProjectBoardMilestoneNotInProjectError,
   ProjectBoardProjectNotFoundError,
   ProjectBoardStorageError,
   ProjectBoardThreadNotInProjectError,
   type ProjectBoardCard,
   type ProjectBoardCardList,
+  type ProjectBoardCardPrefix,
   type ProjectBoardCreateCardInput,
+  type ProjectBoardCreateMilestoneInput,
   type ProjectBoardDeleteCardInput,
+  type ProjectBoardDeleteMilestoneInput,
   type ProjectBoardEditChecklistInput,
   type ProjectBoardError,
   type ProjectBoardLinkStartedThreadInput,
   type ProjectBoardListCardsInput,
+  type ProjectBoardMilestone,
   type ProjectBoardMoveCardInput,
   type ProjectBoardMoveCardToProjectInput,
+  type ProjectBoardMoveMilestoneInput,
   type ProjectBoardOpenCardCounts,
+  type ProjectBoardProjectSettings,
+  type ProjectBoardProjectSettingsList,
+  type ProjectBoardRenameMilestoneInput,
   type ProjectBoardSetArchivedInput,
+  type ProjectBoardSetCardPrefixInput,
   type ProjectBoardUpdateCardInput,
   type ProjectId,
   type ThreadId,
@@ -59,7 +78,7 @@ export class ProjectBoard extends Context.Service<
     readonly moveCardToProject: (
       input: ProjectBoardMoveCardToProjectInput,
     ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
-    /** Links a thread just started from the card and moves the card to the bottom of Doing. */
+    /** Links a thread just started from the card and moves the card to the bottom of Building. */
     readonly linkStartedThread: (
       input: ProjectBoardLinkStartedThreadInput,
     ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
@@ -74,6 +93,25 @@ export class ProjectBoard extends Context.Service<
     readonly setArchived: (
       input: ProjectBoardSetArchivedInput,
     ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
+    readonly listProjectSettings: () => Effect.Effect<
+      ProjectBoardProjectSettingsList,
+      ProjectBoardError
+    >;
+    readonly setCardPrefix: (
+      input: ProjectBoardSetCardPrefixInput,
+    ) => Effect.Effect<ProjectBoardProjectSettings, ProjectBoardError>;
+    readonly createMilestone: (
+      input: ProjectBoardCreateMilestoneInput,
+    ) => Effect.Effect<ProjectBoardMilestone, ProjectBoardError>;
+    readonly renameMilestone: (
+      input: ProjectBoardRenameMilestoneInput,
+    ) => Effect.Effect<ProjectBoardMilestone, ProjectBoardError>;
+    readonly moveMilestone: (
+      input: ProjectBoardMoveMilestoneInput,
+    ) => Effect.Effect<ProjectBoardMilestone, ProjectBoardError>;
+    readonly deleteMilestone: (
+      input: ProjectBoardDeleteMilestoneInput,
+    ) => Effect.Effect<void, ProjectBoardError>;
   }
 >()("t3/project/ProjectBoard") {}
 
@@ -91,11 +129,81 @@ function normalizeLabels(labels: ReadonlyArray<string>): ReadonlyArray<string> {
   return result;
 }
 
+/**
+ * Moves cards from the old three-column board's Doing into Building, or into Review when their
+ * linked thread already finished work the user has not reviewed. Runs at every server start and
+ * does nothing once no Doing card is left; the column rewrite is one transaction.
+ */
+const migrateLegacyDoingColumn = Effect.fn("ProjectBoard.migrateLegacyDoingColumn")(function* (
+  cards: ProjectBoardCards.ProjectBoardCardsRepository["Service"],
+  projection: ProjectionStore.ProjectionStoreV2["Service"],
+) {
+  const legacy = yield* cards.listLegacyDoingCards();
+  if (legacy.length === 0) return;
+  const reviewCardIds: ProjectBoardCardId[] = [];
+  for (const card of legacy) {
+    if (card.threadId === null) continue;
+    // A thread that cannot be read is not known to be finished, so its card goes to Building.
+    const shell = yield* projection
+      .getThreadShell(card.threadId)
+      .pipe(Effect.orElseSucceed(() => null));
+    const ready = isProjectBoardCardReadyToReview(
+      card,
+      shell === null
+        ? null
+        : {
+            latestRunCompletedAt:
+              shell.latestRunCompletedAt == null
+                ? null
+                : DateTime.formatIso(shell.latestRunCompletedAt),
+            running: shell.activeRunId !== null,
+          },
+    );
+    if (ready) reviewCardIds.push(card.id);
+  }
+  const moved = yield* cards.migrateLegacyDoingCards(reviewCardIds);
+  yield* Effect.logInfo("Moved project board cards out of the old Doing column", {
+    moved,
+    toReview: reviewCardIds.length,
+  });
+});
+
+/**
+ * Assigns sequential card refs (`PREFIX-N`) to cards created before card IDs existed, in creation
+ * order per project. Runs at server start and does nothing once every card has a ref.
+ */
+const backfillCardRefs = Effect.fn("ProjectBoard.backfillCardRefs")(function* (
+  cards: ProjectBoardCards.ProjectBoardCardsRepository["Service"],
+  projects: ProjectStore.ProjectStoreV2["Service"],
+) {
+  if (!(yield* cards.hasCardsMissingRef())) return;
+  const rows = yield* projects.list({ includeDeleted: true }).pipe(Effect.orElseSucceed(() => []));
+  const defaultPrefixByProject = new Map<ProjectId, ProjectBoardCardPrefix>();
+  for (const row of rows) {
+    defaultPrefixByProject.set(row.projectId, defaultProjectBoardCardPrefix(row.title));
+  }
+  const backfilled = yield* cards.backfillCardRefs(defaultPrefixByProject);
+  if (backfilled > 0) {
+    yield* Effect.logInfo("Backfilled project board card refs", { backfilled });
+  }
+});
+
 const make = Effect.gen(function* () {
   const cards = yield* ProjectBoardCards.ProjectBoardCardsRepository;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const projection = yield* ProjectionStore.ProjectionStoreV2;
   const random = yield* SecureRandom.SecureRandom;
+  // A failed migration must not take the whole server down; it is retried at the next start.
+  yield* migrateLegacyDoingColumn(cards, projection).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logError("Could not move project board cards out of the old Doing column", cause),
+    ),
+  );
+  yield* backfillCardRefs(cards, projects).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logError("Could not backfill project board card refs", cause),
+    ),
+  );
 
   const storageError = (operation: string) => (cause: unknown) =>
     new ProjectBoardStorageError({ operation, cause });
@@ -107,6 +215,20 @@ const make = Effect.gen(function* () {
     if (Option.isNone(project)) {
       return yield* new ProjectBoardProjectNotFoundError({ projectId });
     }
+    return project.value;
+  });
+
+  const requireMilestoneInProject = Effect.fn("ProjectBoard.requireMilestoneInProject")(function* (
+    projectId: ProjectId,
+    milestoneId: ProjectBoardMilestoneId,
+  ) {
+    const milestone = yield* cards
+      .getMilestone(milestoneId)
+      .pipe(Effect.mapError(storageError("ProjectBoard.requireMilestoneInProject")));
+    if (Option.isNone(milestone) || milestone.value.projectId !== projectId) {
+      return yield* new ProjectBoardMilestoneNotInProjectError({ projectId, milestoneId });
+    }
+    return milestone.value;
   });
 
   const requireThreadInProject = Effect.fn("ProjectBoard.requireThreadInProject")(function* (
@@ -161,9 +283,11 @@ const make = Effect.gen(function* () {
 
   const createCard: ProjectBoard["Service"]["createCard"] = Effect.fn("ProjectBoard.createCard")(
     function* (input) {
-      yield* requireProject(input.projectId);
+      const project = yield* requireProject(input.projectId);
       const threadId = input.threadId ?? null;
       if (threadId !== null) yield* requireThreadInProject(input.projectId, threadId);
+      const milestoneId = input.milestoneId ?? null;
+      if (milestoneId !== null) yield* requireMilestoneInProject(input.projectId, milestoneId);
       const notes = input.notes?.trim() ? input.notes : null;
       const prompt = input.prompt?.trim() ? input.prompt : null;
       const priority = input.priority ?? "none";
@@ -181,6 +305,7 @@ const make = Effect.gen(function* () {
         .insert({
           id,
           projectId: input.projectId,
+          defaultPrefix: defaultProjectBoardCardPrefix(project.title ?? ""),
           column: input.column,
           title: input.title,
           notes,
@@ -189,6 +314,7 @@ const make = Effect.gen(function* () {
           priority,
           labels,
           checklist,
+          milestoneId,
           createdAt,
         })
         .pipe(Effect.mapError(storageError("ProjectBoard.createCard")));
@@ -201,6 +327,41 @@ const make = Effect.gen(function* () {
       if (input.threadId !== undefined && input.threadId !== null) {
         yield* requireThreadInProject(existing.projectId, input.threadId);
       }
+      if (input.milestoneId !== undefined && input.milestoneId !== null) {
+        yield* requireMilestoneInProject(existing.projectId, input.milestoneId);
+      }
+      let nextBlockedBy: ReadonlyArray<ProjectBoardCardId> | undefined;
+      if (input.blockedBy !== undefined) {
+        const deduped: ProjectBoardCardId[] = [];
+        const seen = new Set<ProjectBoardCardId>();
+        for (const blockerId of input.blockedBy) {
+          if (!seen.has(blockerId)) {
+            seen.add(blockerId);
+            deduped.push(blockerId);
+          }
+        }
+        const projectCards = yield* cards
+          .listByProject(existing.projectId)
+          .pipe(Effect.mapError(storageError("ProjectBoard.updateCard")));
+        const projectCardIds = new Set(projectCards.map((card) => card.id));
+        for (const blockerCardId of deduped) {
+          if (blockerCardId === existing.id || !projectCardIds.has(blockerCardId)) {
+            return yield* new ProjectBoardInvalidBlockerError({
+              cardId: existing.id,
+              blockerCardId,
+            });
+          }
+        }
+        for (const blockerCardId of deduped) {
+          if (projectBoardBlockersCreateCycle(projectCards, existing.id, [blockerCardId])) {
+            return yield* new ProjectBoardDependencyCycleError({
+              cardId: existing.id,
+              blockerCardId,
+            });
+          }
+        }
+        nextBlockedBy = deduped;
+      }
       const title = input.title ?? existing.title;
       const notes =
         input.notes === undefined ? existing.notes : input.notes?.trim() ? input.notes : null;
@@ -209,6 +370,8 @@ const make = Effect.gen(function* () {
       const threadId = input.threadId === undefined ? existing.threadId : input.threadId;
       const priority = input.priority ?? existing.priority;
       const labels = input.labels === undefined ? existing.labels : normalizeLabels(input.labels);
+      const milestoneId =
+        input.milestoneId === undefined ? existing.milestoneId : input.milestoneId;
       const updatedAt = DateTime.formatIso(yield* DateTime.now);
       const threadLinkedAt =
         threadId === null
@@ -229,6 +392,8 @@ const make = Effect.gen(function* () {
           reviewedAt,
           priority,
           labels,
+          milestoneId,
+          ...(nextBlockedBy !== undefined ? { blockedBy: nextBlockedBy } : {}),
           updatedAt,
         })
         .pipe(Effect.mapError(storageError("ProjectBoard.updateCard")));
@@ -242,6 +407,22 @@ const make = Effect.gen(function* () {
   const moveCard: ProjectBoard["Service"]["moveCard"] = Effect.fn("ProjectBoard.moveCard")(
     function* (input) {
       const existing = yield* requireCard(input.cardId);
+      if (input.milestoneId !== undefined && input.milestoneId !== null) {
+        yield* requireMilestoneInProject(existing.projectId, input.milestoneId);
+      }
+      if (input.column === "building" && existing.blockedBy.length > 0) {
+        const projectCards = yield* cards
+          .listByProject(existing.projectId)
+          .pipe(Effect.mapError(storageError("ProjectBoard.moveCard")));
+        const cardsById = new Map(projectCards.map((card) => [card.id, card]));
+        const openBlockers = openProjectBoardBlockers(existing, cardsById);
+        if (openBlockers.length > 0) {
+          return yield* new ProjectBoardCardBlockedError({
+            cardId: existing.id,
+            blockerCardIds: openBlockers.map((blocker) => blocker.id),
+          });
+        }
+      }
       const beforeCardId = input.beforeCardId ?? null;
       if (beforeCardId !== null) {
         const anchor = yield* cards
@@ -263,6 +444,7 @@ const make = Effect.gen(function* () {
           projectId: existing.projectId,
           column: input.column,
           beforeCardId,
+          ...(input.milestoneId !== undefined ? { milestoneId: input.milestoneId } : {}),
           updatedAt,
         })
         .pipe(Effect.mapError(storageError("ProjectBoard.moveCard")));
@@ -358,6 +540,133 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const listProjectSettings: ProjectBoard["Service"]["listProjectSettings"] = Effect.fn(
+    "ProjectBoard.listProjectSettings",
+  )(function* () {
+    const [allProjects, storedSettings, allMilestones] = yield* Effect.all([
+      projects.list().pipe(Effect.mapError(storageError("ProjectBoard.listProjectSettings"))),
+      cards
+        .listProjectSettings()
+        .pipe(Effect.mapError(storageError("ProjectBoard.listProjectSettings"))),
+      cards
+        .listAllMilestones()
+        .pipe(Effect.mapError(storageError("ProjectBoard.listProjectSettings"))),
+    ]);
+    const prefixByProject = new Map(
+      storedSettings.map((row) => [row.projectId, row.cardPrefix] as const),
+    );
+    const milestonesByProject = new Map<ProjectId, ProjectBoardMilestone[]>();
+    for (const milestone of allMilestones) {
+      const list = milestonesByProject.get(milestone.projectId);
+      if (list !== undefined) {
+        list.push(milestone);
+      } else {
+        milestonesByProject.set(milestone.projectId, [milestone]);
+      }
+    }
+    return {
+      projects: allProjects.map((project) => ({
+        projectId: project.projectId,
+        cardPrefix:
+          prefixByProject.get(project.projectId) ??
+          defaultProjectBoardCardPrefix(project.title ?? ""),
+        milestones: milestonesByProject.get(project.projectId) ?? [],
+      })),
+    };
+  });
+
+  const setCardPrefix: ProjectBoard["Service"]["setCardPrefix"] = Effect.fn(
+    "ProjectBoard.setCardPrefix",
+  )(function* (input) {
+    yield* requireProject(input.projectId);
+    const prefix = input.prefix.trim().toUpperCase();
+    yield* cards
+      .setCardPrefix({ projectId: input.projectId, prefix })
+      .pipe(Effect.mapError(storageError("ProjectBoard.setCardPrefix")));
+    const milestones = yield* cards
+      .listMilestonesByProject(input.projectId)
+      .pipe(Effect.mapError(storageError("ProjectBoard.setCardPrefix")));
+    return {
+      projectId: input.projectId,
+      cardPrefix: prefix,
+      milestones,
+    };
+  });
+
+  const createMilestone: ProjectBoard["Service"]["createMilestone"] = Effect.fn(
+    "ProjectBoard.createMilestone",
+  )(function* (input) {
+    yield* requireProject(input.projectId);
+    const id = ProjectBoardMilestoneId.make(yield* random.uuidV4());
+    const createdAt = DateTime.formatIso(yield* DateTime.now);
+    return yield* cards
+      .createMilestone({
+        id,
+        projectId: input.projectId,
+        name: input.name,
+        createdAt,
+      })
+      .pipe(Effect.mapError(storageError("ProjectBoard.createMilestone")));
+  });
+
+  const renameMilestone: ProjectBoard["Service"]["renameMilestone"] = Effect.fn(
+    "ProjectBoard.renameMilestone",
+  )(function* (input) {
+    const updatedAt = DateTime.formatIso(yield* DateTime.now);
+    const updated = yield* cards
+      .renameMilestone({
+        milestoneId: input.milestoneId,
+        name: input.name,
+        updatedAt,
+      })
+      .pipe(Effect.mapError(storageError("ProjectBoard.renameMilestone")));
+    if (Option.isNone(updated)) {
+      return yield* new ProjectBoardMilestoneNotFoundError({ milestoneId: input.milestoneId });
+    }
+    return updated.value;
+  });
+
+  const moveMilestone: ProjectBoard["Service"]["moveMilestone"] = Effect.fn(
+    "ProjectBoard.moveMilestone",
+  )(function* (input) {
+    const existing = yield* cards
+      .getMilestone(input.milestoneId)
+      .pipe(Effect.mapError(storageError("ProjectBoard.moveMilestone")));
+    if (Option.isNone(existing)) {
+      return yield* new ProjectBoardMilestoneNotFoundError({ milestoneId: input.milestoneId });
+    }
+    if (input.beforeMilestoneId !== null) {
+      if (input.beforeMilestoneId === input.milestoneId) {
+        return existing.value;
+      }
+      yield* requireMilestoneInProject(existing.value.projectId, input.beforeMilestoneId);
+    }
+    const updatedAt = DateTime.formatIso(yield* DateTime.now);
+    const moved = yield* cards
+      .moveMilestone({
+        milestoneId: input.milestoneId,
+        projectId: existing.value.projectId,
+        beforeMilestoneId: input.beforeMilestoneId,
+        updatedAt,
+      })
+      .pipe(Effect.mapError(storageError("ProjectBoard.moveMilestone")));
+    if (Option.isNone(moved)) {
+      return yield* new ProjectBoardMilestoneNotFoundError({ milestoneId: input.milestoneId });
+    }
+    return moved.value;
+  });
+
+  const deleteMilestone: ProjectBoard["Service"]["deleteMilestone"] = Effect.fn(
+    "ProjectBoard.deleteMilestone",
+  )(function* (input) {
+    const deleted = yield* cards
+      .deleteMilestone(input.milestoneId)
+      .pipe(Effect.mapError(storageError("ProjectBoard.deleteMilestone")));
+    if (!deleted) {
+      return yield* new ProjectBoardMilestoneNotFoundError({ milestoneId: input.milestoneId });
+    }
+  });
+
   return ProjectBoard.of({
     listCards,
     listAllCards,
@@ -370,6 +679,12 @@ const make = Effect.gen(function* () {
     deleteCard,
     editChecklist,
     setArchived,
+    listProjectSettings,
+    setCardPrefix,
+    createMilestone,
+    renameMilestone,
+    moveMilestone,
+    deleteMilestone,
   });
 });
 

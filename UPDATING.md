@@ -28,8 +28,15 @@ quarantine flag on the unsigned build, and reopens it. An official build it find
 ## Database safety
 
 Your data stays in `~/.t3/userdata`, shared with the official app. The board tables
-(`project_board_cards`) are created and altered at server start with `IF NOT EXISTS` and column
-checks, outside upstream's numbered migrations, so upstream migrations never clash with them.
+(`project_board_cards`, `project_board_projects`, `project_board_milestones`,
+`project_board_card_blockers`) are created and altered at server start with `IF NOT EXISTS` and
+column checks, outside upstream's numbered migrations, so upstream migrations never clash with
+them.
+
+The first start of this build moves old Doing cards to Building or Review (when their linked thread
+already finished unreviewed work) and backfills card IDs (`PREFIX-N`) for existing cards. Both run
+once, in transactions, so a failure leaves the database unchanged and retries on the next start.
+
 Upstream migrations still run on your real database the first time a new build starts, which is
 why the install script takes a backup first. To roll back, quit the app and copy the backup over
 `~/.t3/userdata`.

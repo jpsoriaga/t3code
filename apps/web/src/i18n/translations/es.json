@@ -9102,8 +9102,19 @@
   "a14cd05459c6a7aa": "Ruta de navegación del tablero",
   "92e0c20d16914811": "Etiquetas",
   "b05931f157569956": "Añadir tarjeta",
+  "2a8fee172a005c19": "Ajustes del tablero del proyecto",
+  "221ed268ffc07638": ["Ajustes del tablero del proyecto (", ["project"], ")"],
   "14743fafa86e5729": "Todos los tableros",
   "5c78ae20b9d5aedf": "Añadir tarjeta",
+  "9c84385265a9b95b": [
+    "Prefijo de ID de tarjeta (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")…"
+  ],
+  "f3ff260a15bce466": "Hitos…",
   "1d716405b9369793": "No se pudo cargar el tablero",
   "9bbecec926c3b695": "Reintentar",
   "fed71aaee2c0bf20": "Planifica el trabajo en todos tus proyectos",
@@ -9139,6 +9150,7 @@
   "17749adcfb3f63fc": "Añade un elemento o pega una lista de tareas en Markdown",
   "91e6f9f4975bde0c": "Lista de tareas",
   "64c09a5c6bbba369": "Sin hilo",
+  "726443d37e78fba3": "Sin hito",
   "31a015355ca74dc7": "Hilo no disponible",
   "f00d7aef855de9f8": [["title"], " (archivado)"],
   "e0fee468937fdb90": "¿Qué hay que hacer?",
@@ -9149,6 +9161,11 @@
   "c363d5f79223d724": ["Quitar etiqueta ", ["label"]],
   "ca1a08cd631d9a05": "Máximo 5 etiquetas",
   "2f7527171e1178c5": "Añade una etiqueta y pulsa Intro",
+  "5eb143fcfce2f9c5": "Hito",
+  "58d515d869f49a2d": ["Quitar bloqueo ", ["label"]],
+  "f3a47f83516118ad": "Bloqueada por",
+  "f48c16d31ac5c746": "Máximo 20 bloqueos",
+  "86f06fddd3c9fcef": "Buscar tarjetas por ID o título",
   "8b479a8cc85ec5d8": "Buscar hilos",
   "f24aca34d0bbdfb0": [
     "Añadir tarjeta a ",
@@ -9176,6 +9193,9 @@
     },
     ", así que esta tarjeta se desvinculará."
   ],
+  "d571b96c7464d24e": "Hito",
+  "5a6f70a62a4cd1c6": "Bloqueada por",
+  "7e806c9d587458dc": "No hay tarjetas coincidentes",
   "fa2b2231479fe84d": "Hilo vinculado",
   "82d19e72f239570e": "No hay hilos coincidentes",
   "c8a6233e587d0600": "Prompt copiado",
@@ -9185,6 +9205,9 @@
   "6b0458faf9a0a39a": "En ejecución",
   "281abb40310e90ac": "Esperando entrada",
   "7486307de17363eb": "Con error",
+  "7c8ec03b08eeb8d8": ["Bloqueada por ", ["ref"], " (", ["column"], ") +", ["count"]],
+  "4ae2b116d49ff5da": ["Bloqueada por ", ["ref"], " (", ["column"], ")"],
+  "9271f6464e102e5a": "Iniciar hilo",
   "83d6fe90e4598809": ["Acciones de tarjeta para ", ["title"]],
   "81a8067b4922e7f8": "Acciones de la tarjeta",
   "dd69be55ab88a9c5": ["Restaurar tarjeta ", ["title"]],
@@ -9192,7 +9215,6 @@
   "3ab9e37b9411f0dc": "Marcar como revisada",
   "a881f20ee1d07f09": "Marcar como hecha",
   "5f40059a9d7e2d68": "Hecha",
-  "9271f6464e102e5a": "Iniciar hilo",
   "69cbfb1272fdab0f": "Copiar prompt",
   "a8a44fa2fe5e6d52": ["Mover tarjeta ", ["title"]],
   "b7e516bfb83821e4": "Mover a",
@@ -9214,6 +9236,35 @@
   ],
   "1d72cc9cf08ab0d4": "Archivada",
   "739ddc8af3f10901": "Lista para revisar",
+  "61952892d83845a5": [
+    "Bloqueada por ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " +",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "87350ac4eb16c939": [
+    "Bloqueada por ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "23a8bc6d282c6b72": [
     "actualizada ",
     {
@@ -9225,6 +9276,61 @@
   "9eda62107551fc6d": "Todos los proyectos",
   "f798950d48d715f9": "Aún no hay tarjetas",
   "aa13605b98ce4582": "Haz seguimiento del trabajo pendiente en este proyecto.",
+  "95257ea174ab7249": "No se pudo actualizar el prefijo de tarjeta",
+  "8395faeb35530efc": "No se pudo actualizar el prefijo de tarjeta.",
+  "bd770f371e0312ad": "p. ej., T3",
+  "6b428248abe7ecaf": "No se pudo crear el hito",
+  "9c96714aa6190056": "No se pudo crear el hito.",
+  "078dadfca7ec4ab1": "No se pudo renombrar el hito",
+  "e6a156a1a3a35672": "No se pudo renombrar el hito.",
+  "6a88ad59b09e2282": "No se pudo reordenar el hito",
+  "6fcdd5819e7ed4b4": "No se pudo reordenar el hito.",
+  "7eb33aa20a6aa2ae": "No se pudo eliminar el hito",
+  "0c13bfed24df4131": "No se pudo eliminar el hito.",
+  "9913d1f54071e9fa": "Nombre del nuevo hito (p. ej., v1.2)",
+  "fd4ef09e33ceefd9": "Nombre del nuevo hito",
+  "424fd5f2d8c57264": "Renombrar hito",
+  "a9fe481326dfb9af": "Guardar nombre del hito",
+  "6e981fbe3388f56a": "Cancelar cambio de nombre",
+  "77ed3a8ee4c895f3": ["Subir ", ["name"]],
+  "d01cbbcbbb3545c6": "Subir",
+  "efea9381e4240de0": ["Bajar ", ["name"]],
+  "020d18c320e5dd3f": "Bajar",
+  "12ba7656499a5d7b": ["Renombrar ", ["name"]],
+  "d810ec7c6078968a": ["Eliminar ", ["name"]],
+  "dda0b75fc5854fda": "Eliminar",
+  "b1fbff95c333762a": "Prefijo de ID de tarjeta",
+  "89cd76d461a466e2": [
+    "Las nuevas tarjetas en ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " usarán este prefijo. Los ID de tarjetas existentes no cambian."
+  ],
+  "b6b7dc07056e0028": "Prefijo",
+  "d43317a5e0a95319": "Usa de 1 a 6 letras o números (A–Z, 0–9).",
+  "b8919280f2d572cd": [
+    "Hitos (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "2c5c798252f91fdc": "Añadir",
+  "e8c06edfe336a233": "Aún no hay hitos. Crea uno para agrupar tarjetas en Por hacer.",
+  "fb4516dffeebe159": "Terminado",
+  "fcf22ec6663431ee": "¿Eliminar hito?",
+  "4ea93ad68c89acb4": [
+    "Las tarjetas en ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " se moverán a «Sin hito»."
+  ],
+  "56a9a2b6800dc38a": [["cardRef"], " está bloqueada por ", ["blockerRef"], " (", ["column"], ")"],
   "46a23a5e6669798b": "No se pudo actualizar la tarjeta",
   "f6ce90371707494d": "Error al actualizar la tarjeta.",
   "f0c853960ababaca": "No se pudo actualizar la lista de tareas",
@@ -9264,6 +9370,8 @@
   "7b6fa2d25194b43a": ["lista ", ["done"], "/", ["total"]],
   "918750c730b4cb95": ["hilo: ", ["title"], " · ", ["status"]],
   "9e259392c649c774": ["hilo: ", ["title"]],
+  "36fc753aee7e9826": ["hito: ", ["name"]],
+  "6c91d0c4e5076c4f": ["bloqueada por ", ["refs"]],
   "c16428509d6110d8": "Buscar tarjetas",
   "7396d44bd1e6a2d7": "Limpiar búsqueda",
   "e958b816eb430933": "Añadir una tarjeta…",
@@ -9280,6 +9388,8 @@
       }
     ]
   ],
+  "1a7756ff0f96c927": "Iniciar todo",
+  "b8c8b7b567306bac": "Iniciar todo (próximamente)",
   "5ced38e8849eda2d": ["Ocultar archivadas (", ["count"], ")"],
   "6ddd6cfe9ceba5cc": ["Mostrar archivadas (", ["count"], ")"],
   "993710fc0662fbaf": "Acciones de la columna Hecho",
@@ -9302,6 +9412,7 @@
     ]
   ],
   "3fe9728594a7340c": "Borrar filtros",
+  "6c0a7356da0477e1": "Suelta tarjetas aquí",
   "325f8edb75816618": [
     "Ocultar archivadas (",
     {
@@ -9398,7 +9509,8 @@
     }
   ],
   "99398ee643acc478": "Por hacer",
-  "b23ea4176eda616b": "En curso",
+  "d45febdc1c378009": "En curso",
+  "57a702bb74ef655d": "Revisión",
   "7f2fab557c25a6da": "Hecho",
   "81b8334350831549": "Ninguna",
   "b7ef9f0200d20db5": "Baja",
@@ -11916,7 +12028,6 @@
   "24cb12984b89efcc": "Los dispositivos que inician sesión en tu cuenta de T3 Connect esperan hasta que alguien ya conectado aquí los apruebe.",
   "830c0d59f168e295": "Conecta tus dispositivos entre sí. Publica este entorno y conecta el resto, todo en un mismo lugar.",
   "caaf2ca5395728f5": "No volver a mostrar",
-  "fb4516dffeebe159": "Terminado",
   "a4461ecfdea68985": "Aún no hay otros entornos publicados en tu cuenta. Publica uno desde otro dispositivo y aparecerá aquí.",
   "1a8f76b3aee18b3c": "Comprobando la instalación actual",
   "eff1b91c43c2b398": "Esperando al instalador",
@@ -17252,7 +17363,6 @@
   "0b433751692060bb": "Conéctate a un entorno antes de quitar este perfil.",
   "57b2f819950c1dde": "No se pudieron eliminar los datos del perfil. Inténtalo de nuevo.",
   "92644435a810d293": "Los perfiles separan cookies e inicios de sesión. Los datos de incógnito se borran al cerrar la app.",
-  "12ba7656499a5d7b": ["Renombrar ", ["name"]],
   "45c58c290029a7fc": "Predeterminado",
   "dffcdfb797dc8a95": ["Opciones de ", ["name"]],
   "0a50dcfccedd6ac3": "Conéctate a un entorno para borrar los datos del perfil",
@@ -17683,8 +17793,6 @@
   "ad4c0dc7cb149010": "Reiniciar y desactivar",
   "6cf55bab5d92fa90": "Reiniciar y activar",
   "cf6dd5eb5d624b4b": "Micrófonos, el preferido primero",
-  "77ed3a8ee4c895f3": ["Subir ", ["name"]],
-  "efea9381e4240de0": ["Bajar ", ["name"]],
   "83cae9e2273bb008": ["Olvidar ", ["name"]],
   "e78e2b3c49707388": "Sin conexión",
   "6cb2ba29a0e46a59": "La prueba del micrófono no está disponible en este navegador. Usa HTTPS o la app de escritorio.",
@@ -17864,7 +17972,6 @@
   "b7820a37d8ff1918": "Los repositorios dentro de esta carpeta forman parte del proyecto en cuanto están ahí. Añade una carpeta para incorporar uno de otro lugar.",
   "111a44209dc6e701": "Quitar",
   "daafb41c2b3c066f": "En el archivo del espacio de trabajo",
-  "2c5c798252f91fdc": "Añadir",
   "7e4d1ce9725c2327": "Sigue un repositorio o una carpeta en cualquier lugar del equipo de este proyecto.",
   "477d4252dc7c3df4": "Ruta de la carpeta",
   "d00aa47a947923ee": "Cargando carpetas…",
@@ -20636,7 +20743,6 @@
     ["name"],
     "; el archivo se queda en el disco"
   ],
-  "d810ec7c6078968a": ["Eliminar ", ["name"]],
   "07eef13e9bd59a25": "Añade palabras separadas por comas",
   "79bd76f73cb78738": ["Añadir una palabra o frase a ", ["label"]],
   "77c7740b0f77268b": ["Alias de ", ["term"]],

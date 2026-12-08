@@ -9,7 +9,8 @@ const PROJECT_GONE = ProjectId.make("proj-gone");
 
 describe("boardPreferences", () => {
   it("resolves last-used add-thread column with todo fallback", () => {
-    expect(resolveAddThreadColumn("doing")).toBe("doing");
+    expect(resolveAddThreadColumn("building")).toBe("building");
+    expect(resolveAddThreadColumn("doing")).toBe("building");
     expect(resolveAddThreadColumn("todo")).toBe("todo");
     expect(resolveAddThreadColumn(null)).toBe("todo");
     expect(resolveAddThreadColumn(undefined)).toBe("todo");

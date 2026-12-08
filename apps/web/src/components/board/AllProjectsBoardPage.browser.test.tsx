@@ -77,8 +77,11 @@ vi.mock("~/lib/archivedThreadsState", () => ({
 }));
 
 vi.mock("~/state/query", () => ({
-  useEnvironmentQuery: () => ({
-    data: { cards: mockState.cards },
+  useEnvironmentQuery: (atom: unknown) => ({
+    data:
+      atom && typeof atom === "object" && "kind" in atom && atom.kind === "projectSettings"
+        ? { projects: [] }
+        : { cards: mockState.cards },
     dataUpdatedAt: 1,
     error: null,
     failure: null,
@@ -97,7 +100,8 @@ vi.mock("~/state/projectBoard", async () => {
   mockState.createCardToken = createCard;
   return {
     projectBoardEnvironment: {
-      allCards: () => ({}),
+      allCards: () => ({ kind: "allCards" }),
+      projectSettings: () => ({ kind: "projectSettings" }),
       pendingMoves: () => mockState.pendingMovesAtom,
       pendingProjectMoves: () => mockState.pendingProjectMovesAtom,
       pendingChecklistEdits: () => emptyChecklistEdits,
@@ -110,6 +114,11 @@ vi.mock("~/state/projectBoard", async () => {
       moveCardToProject: { permissionAtom: () => allow },
       linkStartedThread: { permissionAtom: () => allow },
       deleteCard: { permissionAtom: () => allow },
+      setCardPrefix: { permissionAtom: () => allow },
+      createMilestone: { permissionAtom: () => allow },
+      renameMilestone: { permissionAtom: () => allow },
+      moveMilestone: { permissionAtom: () => allow },
+      deleteMilestone: { permissionAtom: () => allow },
     },
   };
 });
@@ -146,6 +155,8 @@ function makeCard(
   return {
     id: cardId(id),
     projectId,
+    refPrefix: "PB",
+    refNumber: 1,
     column,
     position: 1024,
     title,
@@ -157,6 +168,8 @@ function makeCard(
     priority: "none",
     labels,
     checklist: [],
+    milestoneId: null,
+    blockedBy: [],
     doneAt: null,
     archivedAt: null,
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -184,7 +197,7 @@ describe("AllProjectsBoardPage", () => {
   it("renders project chips, skips deleted-project cards, and filters by project and label", async () => {
     using fixture = setup([
       makeCard("a", "Alpha UI", PROJECT_A, "todo", ["Frontend"]),
-      makeCard("b", "Beta API", PROJECT_B, "doing", ["Backend"]),
+      makeCard("b", "Beta API", PROJECT_B, "building", ["Backend"]),
       makeCard("c", "Orphan card", DELETED_PROJECT, "todo", ["Old"]),
     ]);
 
@@ -266,6 +279,7 @@ describe("AllProjectsBoardPage", () => {
           priority: "none",
           labels: [],
           checklist: [],
+          milestoneId: null,
         },
       });
     });

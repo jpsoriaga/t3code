@@ -8959,8 +8959,19 @@
   "a14cd05459c6a7aa": "Board breadcrumb",
   "92e0c20d16914811": "Labels",
   "b05931f157569956": "Add card",
+  "2a8fee172a005c19": "Project board settings",
+  "221ed268ffc07638": ["Project board settings (", ["project"], ")"],
   "14743fafa86e5729": "All boards",
   "5c78ae20b9d5aedf": "Add card",
+  "9c84385265a9b95b": [
+    "Card ID prefix (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")…"
+  ],
+  "f3ff260a15bce466": "Milestones…",
   "1d716405b9369793": "Could not load board",
   "9bbecec926c3b695": "Retry",
   "fed71aaee2c0bf20": "Plan work across every project",
@@ -8996,6 +9007,7 @@
   "17749adcfb3f63fc": "Add an item, or paste a Markdown checklist",
   "91e6f9f4975bde0c": "Checklist",
   "64c09a5c6bbba369": "No thread",
+  "726443d37e78fba3": "No milestone",
   "31a015355ca74dc7": "Thread unavailable",
   "f00d7aef855de9f8": [["title"], " (archived)"],
   "e0fee468937fdb90": "What needs to be done?",
@@ -9006,6 +9018,11 @@
   "c363d5f79223d724": ["Remove label ", ["label"]],
   "ca1a08cd631d9a05": "Maximum 5 labels",
   "2f7527171e1178c5": "Add label and press Enter",
+  "5eb143fcfce2f9c5": "Milestone",
+  "58d515d869f49a2d": ["Remove blocker ", ["label"]],
+  "f3a47f83516118ad": "Blocked by",
+  "f48c16d31ac5c746": "Maximum 20 blockers",
+  "86f06fddd3c9fcef": "Search cards by ID or title",
   "8b479a8cc85ec5d8": "Search threads",
   "f24aca34d0bbdfb0": [
     "Add card to ",
@@ -9033,6 +9050,9 @@
     },
     ", so this card will be unlinked."
   ],
+  "d571b96c7464d24e": "Milestone",
+  "5a6f70a62a4cd1c6": "Blocked by",
+  "7e806c9d587458dc": "No matching cards",
   "fa2b2231479fe84d": "Linked thread",
   "82d19e72f239570e": "No matching threads",
   "c8a6233e587d0600": "Prompt copied",
@@ -9042,6 +9062,9 @@
   "6b0458faf9a0a39a": "Running",
   "281abb40310e90ac": "Waiting for input",
   "7486307de17363eb": "Errored",
+  "7c8ec03b08eeb8d8": ["Blocked by ", ["ref"], " (", ["column"], ") +", ["count"]],
+  "4ae2b116d49ff5da": ["Blocked by ", ["ref"], " (", ["column"], ")"],
+  "9271f6464e102e5a": "Start thread",
   "83d6fe90e4598809": ["Card actions for ", ["title"]],
   "81a8067b4922e7f8": "Card actions",
   "dd69be55ab88a9c5": ["Restore card ", ["title"]],
@@ -9049,7 +9072,6 @@
   "3ab9e37b9411f0dc": "Mark reviewed",
   "a881f20ee1d07f09": "Mark done",
   "5f40059a9d7e2d68": "Done",
-  "9271f6464e102e5a": "Start thread",
   "69cbfb1272fdab0f": "Copy prompt",
   "a8a44fa2fe5e6d52": ["Move card ", ["title"]],
   "b7e516bfb83821e4": "Move to",
@@ -9071,6 +9093,35 @@
   ],
   "1d72cc9cf08ab0d4": "Archived",
   "739ddc8af3f10901": "Ready to review",
+  "61952892d83845a5": [
+    "Blocked by ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " +",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "87350ac4eb16c939": [
+    "Blocked by ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "23a8bc6d282c6b72": [
     "updated ",
     {
@@ -9082,6 +9133,61 @@
   "9eda62107551fc6d": "All projects",
   "f798950d48d715f9": "No cards yet",
   "aa13605b98ce4582": "Track pending work for this project.",
+  "95257ea174ab7249": "Could not update card prefix",
+  "8395faeb35530efc": "Failed to update card prefix.",
+  "bd770f371e0312ad": "e.g. T3",
+  "6b428248abe7ecaf": "Could not create milestone",
+  "9c96714aa6190056": "Failed to create milestone.",
+  "078dadfca7ec4ab1": "Could not rename milestone",
+  "e6a156a1a3a35672": "Failed to rename milestone.",
+  "6a88ad59b09e2282": "Could not reorder milestone",
+  "6fcdd5819e7ed4b4": "Failed to reorder milestone.",
+  "7eb33aa20a6aa2ae": "Could not delete milestone",
+  "0c13bfed24df4131": "Failed to delete milestone.",
+  "9913d1f54071e9fa": "New milestone name (e.g. v1.2)",
+  "fd4ef09e33ceefd9": "New milestone name",
+  "424fd5f2d8c57264": "Rename milestone",
+  "a9fe481326dfb9af": "Save milestone name",
+  "6e981fbe3388f56a": "Cancel rename",
+  "77ed3a8ee4c895f3": ["Move ", ["name"], " up"],
+  "d01cbbcbbb3545c6": "Move up",
+  "efea9381e4240de0": ["Move ", ["name"], " down"],
+  "020d18c320e5dd3f": "Move down",
+  "12ba7656499a5d7b": ["Rename ", ["name"]],
+  "d810ec7c6078968a": ["Delete ", ["name"]],
+  "dda0b75fc5854fda": "Delete",
+  "b1fbff95c333762a": "Card ID prefix",
+  "89cd76d461a466e2": [
+    "New cards in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " will use this prefix. Existing card IDs do not change."
+  ],
+  "b6b7dc07056e0028": "Prefix",
+  "d43317a5e0a95319": "Use 1 to 6 letters or numbers (A–Z, 0–9).",
+  "b8919280f2d572cd": [
+    "Milestones (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "2c5c798252f91fdc": "Add",
+  "e8c06edfe336a233": "No milestones yet. Create one to group cards in To do.",
+  "fb4516dffeebe159": "Done",
+  "fcf22ec6663431ee": "Delete milestone?",
+  "4ea93ad68c89acb4": [
+    "Cards in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " will move to “No milestone”."
+  ],
+  "56a9a2b6800dc38a": [["cardRef"], " is blocked by ", ["blockerRef"], " (", ["column"], ")"],
   "46a23a5e6669798b": "Could not update card",
   "f6ce90371707494d": "Failed to update card.",
   "f0c853960ababaca": "Could not update checklist",
@@ -9121,6 +9227,8 @@
   "7b6fa2d25194b43a": ["checklist ", ["done"], "/", ["total"]],
   "918750c730b4cb95": ["thread: ", ["title"], " · ", ["status"]],
   "9e259392c649c774": ["thread: ", ["title"]],
+  "36fc753aee7e9826": ["milestone: ", ["name"]],
+  "6c91d0c4e5076c4f": ["blocked by ", ["refs"]],
   "c16428509d6110d8": "Search cards",
   "7396d44bd1e6a2d7": "Clear search",
   "e958b816eb430933": "Add a card…",
@@ -9137,6 +9245,8 @@
       }
     ]
   ],
+  "1a7756ff0f96c927": "Start all",
+  "b8c8b7b567306bac": "Start all (coming soon)",
   "5ced38e8849eda2d": ["Hide archived (", ["count"], ")"],
   "6ddd6cfe9ceba5cc": ["Show archived (", ["count"], ")"],
   "993710fc0662fbaf": "Done column actions",
@@ -9159,6 +9269,7 @@
     ]
   ],
   "3fe9728594a7340c": "Clear filters",
+  "6c0a7356da0477e1": "Drop cards here",
   "325f8edb75816618": [
     "Hide archived (",
     {
@@ -9255,7 +9366,8 @@
     }
   ],
   "99398ee643acc478": "To do",
-  "b23ea4176eda616b": "Doing",
+  "d45febdc1c378009": "Building",
+  "57a702bb74ef655d": "Review",
   "7f2fab557c25a6da": "Done",
   "81b8334350831549": "None",
   "b7ef9f0200d20db5": "Low",
@@ -11734,7 +11846,6 @@
   "24cb12984b89efcc": "Devices that sign in to your T3 Connect account wait until someone already connected here approves them.",
   "830c0d59f168e295": "Mesh your devices together. Publish this environment and connect the rest, all in one place.",
   "caaf2ca5395728f5": "Don't show this again",
-  "fb4516dffeebe159": "Done",
   "a4461ecfdea68985": "No other environments are published to your account yet. Publish one from another device and it will show up here.",
   "1a8f76b3aee18b3c": "Checking current installation",
   "eff1b91c43c2b398": "Waiting for installer",
@@ -17056,7 +17167,6 @@
   "0b433751692060bb": "Connect to an environment before removing this profile.",
   "57b2f819950c1dde": "Profile data could not be deleted. Try again.",
   "92644435a810d293": "Profiles separate cookies and logins. Incognito data is cleared when the app closes.",
-  "12ba7656499a5d7b": ["Rename ", ["name"]],
   "45c58c290029a7fc": "Default",
   "dffcdfb797dc8a95": [["name"], " options"],
   "0a50dcfccedd6ac3": "Connect to an environment to clear profile data",
@@ -17475,8 +17585,6 @@
   "ad4c0dc7cb149010": "Restart and turn off",
   "6cf55bab5d92fa90": "Restart and turn on",
   "cf6dd5eb5d624b4b": "Microphones, preferred first",
-  "77ed3a8ee4c895f3": ["Move ", ["name"], " up"],
-  "efea9381e4240de0": ["Move ", ["name"], " down"],
   "83cae9e2273bb008": ["Forget ", ["name"]],
   "e78e2b3c49707388": "Not connected",
   "6cb2ba29a0e46a59": "Microphone testing is unavailable in this browser. Use HTTPS or the desktop app.",
@@ -17652,7 +17760,6 @@
   "b7820a37d8ff1918": "Repositories inside this folder are part of the project as soon as they are there. Add a folder to bring in one from somewhere else.",
   "111a44209dc6e701": "Remove",
   "daafb41c2b3c066f": "In workspace file",
-  "2c5c798252f91fdc": "Add",
   "7e4d1ce9725c2327": "Track a repository or folder anywhere on this project's machine.",
   "477d4252dc7c3df4": "Folder path",
   "d00aa47a947923ee": "Loading folders…",
@@ -20396,7 +20503,6 @@
   "f3df412f1662e110": [["percent"], "% downloaded"],
   "635dac88b4f0e978": ["Cancel ", ["name"], " download"],
   "0387aace40c65bee": ["Stop using your ", ["name"], " file; the file stays on disk"],
-  "d810ec7c6078968a": ["Delete ", ["name"]],
   "07eef13e9bd59a25": "Add words, separated by commas",
   "79bd76f73cb78738": ["Add a word or phrase to the ", ["label"]],
   "77c7740b0f77268b": ["Alias for ", ["term"]],

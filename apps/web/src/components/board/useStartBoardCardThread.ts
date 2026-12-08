@@ -14,7 +14,7 @@ import { commandErrorMessage } from "./ProjectBoardShared";
 /**
  * Starts a thread from a card the way a person would: a new draft in the card's project, with the
  * project's default provider, model and workspace, sends the card's prompt. Once the thread exists
- * the card links to it and moves to the bottom of Doing. A send that fails leaves the draft open
+ * the card links to it and moves to the bottom of Building. A send that fails leaves the draft open
  * with the prompt, as any failed send does, and the card untouched.
  */
 export function useStartBoardCardThread(environmentId: EnvironmentId) {

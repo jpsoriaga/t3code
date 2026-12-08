@@ -1,5 +1,8 @@
 import {
   applyProjectBoardChecklistEdit,
+  formatProjectBoardCardRef,
+  isProjectBoardCardReadyToReview,
+  openProjectBoardBlockers,
   PROJECT_BOARD_AUTO_ARCHIVE_DAYS,
   PROJECT_BOARD_CARD_MAX_CHECKLIST_ITEMS,
   PROJECT_BOARD_CARD_MAX_LABELS,
@@ -14,11 +17,16 @@ import {
   type ProjectBoardChecklistEdit,
   type ProjectBoardColumn,
   type ProjectBoardDeleteCardInput,
+  type ProjectBoardDeleteMilestoneInput,
   type ProjectBoardEditChecklistInput,
   type ProjectBoardLinkStartedThreadInput,
+  type ProjectBoardMilestone,
+  type ProjectBoardMilestoneId,
   type ProjectBoardMoveCardInput,
   type ProjectBoardMoveCardToProjectInput,
+  type ProjectBoardMoveMilestoneInput,
   type ProjectBoardPriority,
+  type ProjectBoardRenameMilestoneInput,
   type ProjectBoardSetArchivedInput,
   type ProjectBoardUpdateCardInput,
   type ProjectId,
@@ -37,6 +45,8 @@ import {
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { requestGuarded } from "../rpc/client.ts";
 
+export { isProjectBoardCardReadyToReview };
+
 type WithProjectId<T> = T & { readonly projectId: ProjectId };
 
 /** A move the board shows before the server's card list reflects it. */
@@ -45,6 +55,7 @@ export interface PendingProjectBoardMove {
   readonly projectId: ProjectId;
   readonly column: ProjectBoardColumn;
   readonly beforeCardId: ProjectBoardCardId | null;
+  readonly milestoneId?: ProjectBoardMilestoneId | null | undefined;
   /** The moved card's `updatedAt` once the server accepted the move. */
   readonly confirmedAt?: string;
 }
@@ -56,7 +67,7 @@ export interface PendingProjectBoardMove {
  */
 export function placeProjectBoardCard(
   cards: ReadonlyArray<ProjectBoardCard>,
-  move: Pick<PendingProjectBoardMove, "cardId" | "column" | "beforeCardId">,
+  move: Pick<PendingProjectBoardMove, "cardId" | "column" | "beforeCardId" | "milestoneId">,
 ): ReadonlyArray<ProjectBoardCard> {
   const card = cards.find((candidate) => candidate.id === move.cardId);
   if (card === undefined) return cards;
@@ -72,12 +83,16 @@ export function placeProjectBoardCard(
     (candidate) => PROJECT_BOARD_COLUMNS.indexOf(candidate.column) > columnOrder,
   );
   const index = anchorIndex !== -1 ? anchorIndex : columnEnd !== -1 ? columnEnd : rest.length;
+  const withMilestone =
+    move.milestoneId !== undefined && card.milestoneId !== move.milestoneId
+      ? { ...card, milestoneId: move.milestoneId }
+      : card;
   const placed =
-    card.column === move.column
-      ? card
+    withMilestone.column === move.column
+      ? withMilestone
       : move.column === "done"
-        ? { ...card, column: move.column }
-        : { ...card, column: move.column, doneAt: null, archivedAt: null };
+        ? { ...withMilestone, column: move.column }
+        : { ...withMilestone, column: move.column, doneAt: null, archivedAt: null };
   return [...rest.slice(0, index), placed, ...rest.slice(index)];
 }
 
@@ -133,7 +148,13 @@ export function applyProjectBoardProjectMoves(
   let shown = cards;
   for (const move of moves) {
     const listed = shown.find((candidate) => candidate.id === move.card.id) ?? move.card;
-    const moved = { ...listed, projectId: move.projectId, threadId: null };
+    const moved = {
+      ...listed,
+      projectId: move.projectId,
+      threadId: null,
+      milestoneId: null,
+      blockedBy: [],
+    };
     if (boardProjectId === null) {
       shown = shown.some((candidate) => candidate.id === moved.id)
         ? shown.map((candidate) => (candidate.id === moved.id ? moved : candidate))
@@ -168,25 +189,6 @@ function settledProjectMoves(
     return boardProjectId === move.projectId;
   });
   return remaining.length === moves.length ? moves : remaining;
-}
-
-/**
- * A card's linked thread finished a turn the user has not reviewed yet: its latest run completed
- * after the card was last reviewed (or, never reviewed, after the thread was linked), and it is
- * not running now.
- */
-export function isProjectBoardCardReadyToReview(
-  card: Pick<ProjectBoardCard, "threadId" | "threadLinkedAt" | "reviewedAt">,
-  thread: {
-    readonly latestRunCompletedAt: string | null;
-    readonly running: boolean;
-  } | null,
-): boolean {
-  if (card.threadId === null || thread === null || thread.running) return false;
-  const completedAt = thread.latestRunCompletedAt;
-  if (completedAt === null) return false;
-  const since = card.reviewedAt ?? card.threadLinkedAt;
-  return since === null || Date.parse(completedAt) > Date.parse(since);
 }
 
 /** The first message of a thread started from a card: its prompt, else its title and notes. */
@@ -398,13 +400,17 @@ export function projectBoardNotesPreview(
   return parts;
 }
 
-/** Case-insensitive substring search across title, notes, labels, and checklist items. */
+/** Case-insensitive substring search across card ref, title, notes, labels, and checklist items. */
 export function projectBoardCardMatchesSearch(
-  card: Pick<ProjectBoardCard, "title" | "notes" | "labels" | "checklist">,
+  card: Pick<
+    ProjectBoardCard,
+    "refPrefix" | "refNumber" | "title" | "notes" | "labels" | "checklist"
+  >,
   query: string,
 ): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
+  if (formatProjectBoardCardRef(card).toLowerCase().includes(needle)) return true;
   if (card.title.toLowerCase().includes(needle)) return true;
   if (
     card.notes !== null &&
@@ -497,19 +503,25 @@ export interface ProjectBoardMarkdownLabels {
   readonly emptyColumn: string;
   readonly checklist: (done: number, total: number) => string;
   readonly thread: (title: string, status: string | null) => string;
+  readonly milestone: (name: string) => string;
+  readonly blockedBy: (refs: ReadonlyArray<string>) => string;
 }
 
 const DEFAULT_MARKDOWN_LABELS: ProjectBoardMarkdownLabels = {
-  columns: { todo: "To do", doing: "Doing", done: "Done" },
+  columns: { todo: "To do", building: "Building", review: "Review", done: "Done" },
   priorities: { low: "low", medium: "medium", high: "high" },
   emptyColumn: "No cards",
   checklist: (done, total) => `checklist ${done}/${total}`,
   thread: (title, status) => (status ? `thread: ${title} · ${status}` : `thread: ${title}`),
+  milestone: (name) => `milestone: ${name}`,
+  blockedBy: (refs) => `blocked by ${refs.join(", ")}`,
 };
 
 function formatBoardCardMarkdown(
   card: ProjectBoardCard,
   threadsById: ReadonlyMap<ThreadId, ProjectBoardMarkdownThreadInfo> | undefined,
+  milestonesById: ReadonlyMap<ProjectBoardMilestoneId, ProjectBoardMilestone> | undefined,
+  cardsById: ReadonlyMap<ProjectBoardCardId, ProjectBoardCard>,
   labels: ProjectBoardMarkdownLabels,
 ): string {
   const checkbox = card.column === "done" ? "[x]" : "[ ]";
@@ -519,6 +531,16 @@ function formatBoardCardMarkdown(
   }
   for (const label of card.labels) {
     parts.push(`#${label}`);
+  }
+  if (card.milestoneId !== null) {
+    const milestone = milestonesById?.get(card.milestoneId);
+    if (milestone !== undefined) {
+      parts.push(labels.milestone(milestone.name));
+    }
+  }
+  const openBlockers = openProjectBoardBlockers(card, cardsById);
+  if (openBlockers.length > 0) {
+    parts.push(labels.blockedBy(openBlockers.map((blocker) => formatProjectBoardCardRef(blocker))));
   }
   if (card.checklist.length > 0) {
     const done = card.checklist.reduce((sum, item) => sum + (item.done ? 1 : 0), 0);
@@ -532,7 +554,8 @@ function formatBoardCardMarkdown(
   }
 
   const meta = parts.length > 0 ? ` (${parts.join(", ")})` : "";
-  const lines = [`- ${checkbox} ${card.title}${meta}`];
+  const ref = formatProjectBoardCardRef(card);
+  const lines = [`- ${checkbox} ${ref} ${card.title}${meta}`];
   if (card.notes) {
     const noteLines = stripMarkdownLines(card.notes).slice(0, 3);
     for (const noteLine of noteLines) {
@@ -545,6 +568,8 @@ function formatBoardCardMarkdown(
 function formatBoardColumnsMarkdown(
   cards: ReadonlyArray<ProjectBoardCard>,
   threadsById: ReadonlyMap<ThreadId, ProjectBoardMarkdownThreadInfo> | undefined,
+  milestonesById: ReadonlyMap<ProjectBoardMilestoneId, ProjectBoardMilestone> | undefined,
+  cardsById: ReadonlyMap<ProjectBoardCardId, ProjectBoardCard>,
   labels: ProjectBoardMarkdownLabels,
 ): string {
   const sections: string[] = [];
@@ -555,7 +580,7 @@ function formatBoardColumnsMarkdown(
       sections.push(`${heading}\n_${labels.emptyColumn}_`);
     } else {
       const rendered = columnCards.map((card) =>
-        formatBoardCardMarkdown(card, threadsById, labels),
+        formatBoardCardMarkdown(card, threadsById, milestonesById, cardsById, labels),
       );
       sections.push(`${heading}\n${rendered.join("\n")}`);
     }
@@ -570,7 +595,9 @@ function formatBoardColumnsMarkdown(
  */
 export function formatProjectBoardMarkdown(input: {
   readonly cards: ReadonlyArray<ProjectBoardCard>;
+  readonly allCardsById?: ReadonlyMap<ProjectBoardCardId, ProjectBoardCard> | undefined;
   readonly threadsById?: ReadonlyMap<ThreadId, ProjectBoardMarkdownThreadInfo> | undefined;
+  readonly milestonesById?: ReadonlyMap<ProjectBoardMilestoneId, ProjectBoardMilestone> | undefined;
   readonly projects?: ReadonlyArray<{ readonly id: ProjectId; readonly title: string }> | undefined;
   readonly labels?: Partial<ProjectBoardMarkdownLabels> | undefined;
 }): string {
@@ -580,18 +607,26 @@ export function formatProjectBoardMarkdown(input: {
     columns: { ...DEFAULT_MARKDOWN_LABELS.columns, ...input.labels?.columns },
     priorities: { ...DEFAULT_MARKDOWN_LABELS.priorities, ...input.labels?.priorities },
   };
+  const cardsById =
+    input.allCardsById ?? new Map(input.cards.map((card) => [card.id, card] as const));
   if (input.projects !== undefined) {
     const sections: string[] = [];
     for (const project of input.projects) {
       const projectCards = input.cards.filter((card) => card.projectId === project.id);
       if (projectCards.length === 0) continue;
       sections.push(
-        `# ${project.title}\n\n${formatBoardColumnsMarkdown(projectCards, input.threadsById, labels)}`,
+        `# ${project.title}\n\n${formatBoardColumnsMarkdown(projectCards, input.threadsById, input.milestonesById, cardsById, labels)}`,
       );
     }
     return sections.join("\n\n");
   }
-  return formatBoardColumnsMarkdown(input.cards, input.threadsById, labels);
+  return formatBoardColumnsMarkdown(
+    input.cards,
+    input.threadsById,
+    input.milestonesById,
+    cardsById,
+    labels,
+  );
 }
 
 /** Each project's Kanban board, per environment. */
@@ -653,6 +688,10 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
     label: "environment-data:project-board:open-card-counts",
     tag: WS_METHODS.projectBoardOpenCardCounts,
   });
+  const projectSettings = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:project-board:project-settings",
+    tag: WS_METHODS.projectBoardListProjectSettings,
+  });
   const refresh = (
     environmentId: Parameters<typeof cards>[0]["environmentId"],
     projectId: ProjectId,
@@ -661,6 +700,8 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
     allCards({ environmentId, input: {} });
   const refreshOpenCounts = (environmentId: Parameters<typeof cards>[0]["environmentId"]) =>
     openCardCounts({ environmentId, input: {} });
+  const refreshProjectSettings = (environmentId: Parameters<typeof cards>[0]["environmentId"]) =>
+    projectSettings({ environmentId, input: {} });
   // Board edits apply in the order the user made them, one project at a time.
   const serialPerProject = {
     mode: "serial" as const,
@@ -690,6 +731,9 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
         projectId: target.input.projectId,
         column: target.input.column,
         beforeCardId: target.input.beforeCardId ?? null,
+        ...(target.input.milestoneId !== undefined
+          ? { milestoneId: target.input.milestoneId }
+          : {}),
       };
       registry.update(atom, (moves) => [...moves, move]);
       return moveCard.run(registry, target).pipe(
@@ -766,14 +810,14 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
     }: WithProjectId<ProjectBoardLinkStartedThreadInput>) =>
       requestGuarded(WS_METHODS.projectBoardLinkStartedThread, payload),
   });
-  // Shows the card at the bottom of Doing at once and rolls it back if the link is rejected.
+  // Shows the card at the bottom of Building at once and rolls it back if the link is rejected.
   const runLinkStartedThreadOptimistically: typeof linkStartedThread.run = (registry, target) =>
     Effect.suspend(() => {
       const atom = pendingMoves(target.environmentId);
       const move: PendingProjectBoardMove = {
         cardId: target.input.cardId,
         projectId: target.input.projectId,
-        column: "doing",
+        column: "building",
         beforeCardId: null,
       };
       registry.update(atom, (moves) => [...moves, move]);
@@ -872,6 +916,7 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
     cards,
     allCards,
     openCardCounts,
+    projectSettings,
     createCard: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:project-board:create-card",
       tag: WS_METHODS.projectBoardCreateCard,
@@ -924,6 +969,73 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
           registry.refresh(refresh(target.environmentId, target.input.projectId));
           registry.refresh(refreshAll(target.environmentId));
           registry.refresh(refreshOpenCounts(target.environmentId));
+        }),
+    }),
+    setCardPrefix: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:project-board:set-card-prefix",
+      tag: WS_METHODS.projectBoardSetCardPrefix,
+      scheduler: commandScheduler,
+      concurrency: serialPerProject,
+      onSettled: (target, registry) =>
+        Effect.sync(() => {
+          registry.refresh(refreshProjectSettings(target.environmentId));
+        }),
+    }),
+    createMilestone: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:project-board:create-milestone",
+      tag: WS_METHODS.projectBoardCreateMilestone,
+      scheduler: commandScheduler,
+      concurrency: serialPerProject,
+      onSettled: (target, registry) =>
+        Effect.sync(() => {
+          registry.refresh(refreshProjectSettings(target.environmentId));
+        }),
+    }),
+    renameMilestone: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:project-board:rename-milestone",
+      tag: WS_METHODS.projectBoardRenameMilestone,
+      scheduler: commandScheduler,
+      concurrency: serialPerProject,
+      execute: ({
+        projectId: _projectId,
+        ...payload
+      }: WithProjectId<ProjectBoardRenameMilestoneInput>) =>
+        requestGuarded(WS_METHODS.projectBoardRenameMilestone, payload),
+      onSettled: (target, registry) =>
+        Effect.sync(() => {
+          registry.refresh(refreshProjectSettings(target.environmentId));
+        }),
+    }),
+    moveMilestone: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:project-board:move-milestone",
+      tag: WS_METHODS.projectBoardMoveMilestone,
+      scheduler: commandScheduler,
+      concurrency: serialPerProject,
+      execute: ({
+        projectId: _projectId,
+        ...payload
+      }: WithProjectId<ProjectBoardMoveMilestoneInput>) =>
+        requestGuarded(WS_METHODS.projectBoardMoveMilestone, payload),
+      onSettled: (target, registry) =>
+        Effect.sync(() => {
+          registry.refresh(refreshProjectSettings(target.environmentId));
+        }),
+    }),
+    deleteMilestone: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:project-board:delete-milestone",
+      tag: WS_METHODS.projectBoardDeleteMilestone,
+      scheduler: commandScheduler,
+      concurrency: serialPerProject,
+      execute: ({
+        projectId: _projectId,
+        ...payload
+      }: WithProjectId<ProjectBoardDeleteMilestoneInput>) =>
+        requestGuarded(WS_METHODS.projectBoardDeleteMilestone, payload),
+      onSettled: (target, registry) =>
+        Effect.sync(() => {
+          registry.refresh(refreshProjectSettings(target.environmentId));
+          registry.refresh(refresh(target.environmentId, target.input.projectId));
+          registry.refresh(refreshAll(target.environmentId));
         }),
     }),
   };

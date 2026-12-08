@@ -1881,7 +1881,17 @@ function OpenCommandPaletteDialog(props: {
     actionItems.push({
       kind: "action",
       value: "action:project-board",
-      searchTerms: ["board", "kanban", "cards", "todo", "doing", "done", "project"],
+      searchTerms: [
+        "board",
+        "kanban",
+        "cards",
+        "todo",
+        "building",
+        "review",
+        "done",
+        "project",
+        "milestone",
+      ],
       title: gt`Open project board`,
       icon: <KanbanIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
@@ -1913,7 +1923,7 @@ function OpenCommandPaletteDialog(props: {
     actionItems.push({
       kind: "action",
       value: "action:add-current-thread-to-board",
-      searchTerms: ["board", "kanban", "card", "add", "thread", "todo", "doing"],
+      searchTerms: ["board", "kanban", "card", "add", "thread", "todo", "building"],
       title: gt`Add current thread to board`,
       icon: <KanbanIcon className={ITEM_ICON_CLASS} />,
       run: async () => {

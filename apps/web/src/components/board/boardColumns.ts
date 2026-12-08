@@ -3,7 +3,8 @@ import { msg } from "gt-react";
 
 export const BOARD_COLUMN_LABELS = {
   todo: msg({ context: "kanban column name" })`To do`,
-  doing: msg({ context: "kanban column name" })`Doing`,
+  building: msg({ context: "kanban column name, cards an agent is working on" })`Building`,
+  review: msg({ context: "kanban column name, cards waiting for the user to review" })`Review`,
   done: msg({ context: "kanban column name" })`Done`,
 } as const satisfies Record<ProjectBoardColumn, unknown>;
 

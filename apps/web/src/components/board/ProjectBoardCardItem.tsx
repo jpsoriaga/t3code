@@ -6,10 +6,12 @@ import {
   projectBoardNotesPreview,
 } from "@t3tools/client-runtime/state/project-board";
 import {
+  formatProjectBoardCardRef,
   PROJECT_BOARD_COLUMNS,
   type EnvironmentId,
   type ProjectBoardCard,
   type ProjectBoardColumn,
+  type ProjectBoardMilestone,
   type ProjectBoardPriority,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -19,9 +21,11 @@ import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   ArrowRightLeftIcon,
+  BanIcon,
   CheckCheckIcon,
   CheckIcon,
   CopyIcon,
+  FlagIcon,
   MessageSquareIcon,
   MoreHorizontalIcon,
   PencilIcon,
@@ -117,6 +121,9 @@ interface ProjectBoardCardItemProps {
   readonly environmentId: EnvironmentId;
   readonly card: ProjectBoardCard;
   readonly linkedThread: ProjectBoardLinkedThread | null;
+  readonly milestone?: ProjectBoardMilestone | null | undefined;
+  readonly openBlockers?: ReadonlyArray<ProjectBoardCard> | undefined;
+  readonly isShaking?: boolean | undefined;
   readonly providerEntryByInstanceId?: ReadonlyMap<string, SidebarProviderEntry> | undefined;
   readonly project?: Project | null | undefined;
   readonly openOnClick?: boolean | undefined;
@@ -169,6 +176,9 @@ function ProjectBoardCardSurface(
     environmentId,
     card,
     linkedThread,
+    milestone = null,
+    openBlockers = [],
+    isShaking = false,
     providerEntryByInstanceId = EMPTY_PROVIDER_ENTRIES,
     project = null,
     openOnClick = false,
@@ -267,6 +277,21 @@ function ProjectBoardCardSurface(
     }
   }
 
+  const cardRefText = formatProjectBoardCardRef(card);
+  const firstBlocker = openBlockers[0] ?? null;
+  const extraBlockerCount = openBlockers.length > 1 ? openBlockers.length - 1 : 0;
+  const isBlocked = firstBlocker !== null;
+  const firstBlockerRef = firstBlocker !== null ? formatProjectBoardCardRef(firstBlocker) : "";
+  const firstBlockerColumn =
+    firstBlocker !== null ? m(BOARD_COLUMN_LABELS[firstBlocker.column]) : "";
+  const blockedTooltip =
+    firstBlocker !== null
+      ? extraBlockerCount > 0
+        ? gt`Blocked by ${{ ref: firstBlockerRef }} (${{ column: firstBlockerColumn }}) +${{ count: extraBlockerCount }}`
+        : gt`Blocked by ${{ ref: firstBlockerRef }} (${{ column: firstBlockerColumn }})`
+      : null;
+  const startThreadLabel = gt`Start thread`;
+
   function handleCopyPrompt() {
     copyToClipboard(projectBoardCardThreadPrompt(card), undefined);
   }
@@ -289,6 +314,7 @@ function ProjectBoardCardSurface(
       data-priority={card.priority}
       data-ready={ready ? "true" : undefined}
       data-archived={isArchived ? "true" : undefined}
+      data-shaking={isShaking ? "true" : undefined}
       aria-hidden={isExiting ? true : undefined}
       tabIndex={isExiting || canMove ? undefined : 0}
       onClick={!isExiting && openOnClick ? handleCardClick : undefined}
@@ -299,6 +325,7 @@ function ProjectBoardCardSurface(
         "group/board-card relative flex flex-col gap-2 rounded-lg border border-border/70 [--board-card-surface:var(--card)] bg-(--board-card-surface) p-3 shadow-xs/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         !isOverlay && !isExiting && "board-card-enter",
         isExiting && "board-card-exit pointer-events-none select-none",
+        isShaking && "board-card-shake",
         !isArchived && PRIORITY_EDGE_CLASS[card.priority],
         isArchived && "opacity-65",
         ready &&
@@ -315,12 +342,20 @@ function ProjectBoardCardSurface(
       )}
     >
       <div className="flex items-start justify-between gap-2">
-        <h3
-          id={titleId}
-          className="min-w-0 flex-1 line-clamp-2 text-sm font-medium leading-snug text-foreground break-words"
-        >
-          {renderHighlightedText(card.title, trimmedQuery)}
-        </h3>
+        <div className="min-w-0 flex-1">
+          <span
+            data-testid="project-board-card-ref"
+            className="block font-mono text-2xs leading-tight text-muted-foreground"
+          >
+            {renderHighlightedText(cardRefText, trimmedQuery)}
+          </span>
+          <h3
+            id={titleId}
+            className="line-clamp-2 text-sm font-medium leading-snug text-foreground break-words"
+          >
+            {renderHighlightedText(card.title, trimmedQuery)}
+          </h3>
+        </div>
         {!isOverlay ? (
           <div className="-mt-1 -mr-1 shrink-0" onPointerDown={(event) => event.stopPropagation()}>
             <Menu>
@@ -355,7 +390,11 @@ function ProjectBoardCardSurface(
                 ) : null}
                 {showMarkReviewed || showMarkDone ? <MenuSeparator /> : null}
                 {onStartThread !== undefined ? (
-                  <MenuItem disabled={linkedThreadRunning} onClick={() => onStartThread(card)}>
+                  <MenuItem
+                    disabled={linkedThreadRunning || isBlocked}
+                    title={blockedTooltip ?? undefined}
+                    onClick={() => onStartThread(card)}
+                  >
                     <PlayIcon aria-hidden />
                     <T>Start thread</T>
                   </MenuItem>
@@ -466,12 +505,12 @@ function ProjectBoardCardSurface(
                 <Button
                   size="icon-xs"
                   variant="ghost-muted"
-                  disabled={linkedThreadRunning}
-                  aria-label={gt`Start thread`}
+                  disabled={linkedThreadRunning || isBlocked}
+                  aria-label={blockedTooltip ?? startThreadLabel}
                   onClick={() => onStartThread(card)}
                 />
               }
-              label={gt`Start thread`}
+              label={blockedTooltip ?? startThreadLabel}
             >
               <PlayIcon aria-hidden />
             </SharedTooltipTrigger>
@@ -563,6 +602,35 @@ function ProjectBoardCardSurface(
           <Badge variant="success" size="sm" data-testid="project-board-card-ready-pill">
             <T>Ready to review</T>
           </Badge>
+        ) : null}
+        {firstBlocker !== null ? (
+          <span
+            data-testid="project-board-card-blocked-badge"
+            className="inline-flex max-w-full items-center gap-1 rounded-md border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-2xs font-medium text-warning-foreground"
+          >
+            <BanIcon aria-hidden className="size-3 shrink-0" />
+            <span className="truncate">
+              {extraBlockerCount > 0 ? (
+                <T>
+                  Blocked by <Var>{firstBlockerRef}</Var> · <Var>{firstBlockerColumn}</Var> +
+                  <Var>{extraBlockerCount}</Var>
+                </T>
+              ) : (
+                <T>
+                  Blocked by <Var>{firstBlockerRef}</Var> · <Var>{firstBlockerColumn}</Var>
+                </T>
+              )}
+            </span>
+          </span>
+        ) : null}
+        {card.column !== "todo" && milestone !== null ? (
+          <span
+            data-testid="project-board-card-milestone-chip"
+            className="inline-flex max-w-full items-center gap-1 rounded-md border border-border/60 bg-muted/40 px-1.5 py-0.5 text-2xs text-muted-foreground"
+          >
+            <FlagIcon aria-hidden className="size-3 shrink-0" />
+            <span className="truncate">{milestone.name}</span>
+          </span>
         ) : null}
         {card.labels.length > 0 ? (
           <div className="flex flex-wrap gap-1" data-testid="project-board-card-labels">

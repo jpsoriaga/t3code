@@ -1,5 +1,4 @@
 import {
-  closestCorners,
   DndContext,
   DragOverlay,
   KeyboardSensor,
@@ -28,22 +27,31 @@ import {
 } from "@t3tools/client-runtime/state/project-board";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
+  formatProjectBoardCardRef,
+  openProjectBoardBlockers,
   PROJECT_BOARD_COLUMNS,
   ProjectBoardCardId,
   type EnvironmentId,
   type ProjectBoardCard,
   type ProjectBoardChecklistEdit,
   type ProjectBoardColumn,
+  type ProjectBoardMilestone,
+  type ProjectBoardMilestoneId,
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
 import type * as Cause from "effect/Cause";
+import * as Schema from "effect/Schema";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   ArchiveIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
   ClipboardCopyIcon,
   FilterIcon,
+  FlagIcon,
   MoreHorizontalIcon,
+  PlayIcon,
   PlusIcon,
   SearchIcon,
   TagIcon,
@@ -87,6 +95,7 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Skeleton } from "~/components/ui/skeleton";
 import { toastManager } from "~/components/ui/toast";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
 import { projectBoardEnvironment } from "~/state/projectBoard";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -100,12 +109,49 @@ import {
   type ProjectBoardLinkedThread,
 } from "./ProjectBoardCardItem";
 import {
+  boardCollisionDetection,
   boardColumnDroppableId,
+  boardMilestoneDroppableId,
   computeBoardCardDropPlacement,
   parseBoardColumnDroppableId,
+  parseBoardMilestoneDroppableId,
   resolveBoardCardDrop,
   type ProjectBoardPlacement,
 } from "./projectBoardDnd";
+
+const BOARD_MILESTONE_COLLAPSED_STORAGE_KEY = "t3code:board-milestone-collapsed:v1";
+const StringArraySchema = Schema.Array(Schema.String);
+const NO_MILESTONE_COLLAPSE_KEY = "none";
+
+export function useBlockedMoveFeedback() {
+  const gt = useGT();
+  const m = useMessages();
+  const [shakingCardId, setShakingCardId] = useState<ProjectBoardCardId | null>(null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the one-shot CSS shake class after its 320ms animation completes
+  useEffect(() => {
+    if (shakingCardId === null) return;
+    const timer = window.setTimeout(() => {
+      setShakingCardId(null);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [shakingCardId]);
+
+  function notifyBlocked(card: ProjectBoardCard, openBlockers: ReadonlyArray<ProjectBoardCard>) {
+    setShakingCardId(card.id);
+    const first = openBlockers[0];
+    if (first === undefined) return;
+    const cardRef = formatProjectBoardCardRef(card);
+    const blockerRef = formatProjectBoardCardRef(first);
+    const blockerColumn = m(BOARD_COLUMN_LABELS[first.column]);
+    toastManager.add({
+      type: "warning",
+      title: gt`${{ cardRef }} is blocked by ${{ blockerRef }} (${{ column: blockerColumn }})`,
+    });
+  }
+
+  return { shakingCardId, notifyBlocked };
+}
 
 export function commandErrorMessage(
   result: { readonly cause: Cause.Cause<unknown> },
@@ -135,7 +181,13 @@ export function useSaveBoardCard(environmentId: EnvironmentId) {
         prompt: draft.prompt,
         priority: draft.priority,
         labels: draft.labels,
-        ...(projectChanged ? {} : { threadId: draft.threadId }),
+        ...(projectChanged
+          ? {}
+          : {
+              threadId: draft.threadId,
+              milestoneId: draft.milestoneId,
+              blockedBy: draft.blockedBy,
+            }),
       },
     });
     if (updateResult._tag === "Failure") {
@@ -330,7 +382,9 @@ export function useArchiveBoardCard(environmentId: EnvironmentId) {
 
 export function useCopyBoardMarkdown(input: {
   readonly cards: ReadonlyArray<ProjectBoardCard>;
+  readonly allCardsById?: ReadonlyMap<ProjectBoardCardId, ProjectBoardCard> | undefined;
   readonly threadsById: ReadonlyMap<ThreadId, ProjectBoardLinkedThread>;
+  readonly milestonesById?: ReadonlyMap<ProjectBoardMilestoneId, ProjectBoardMilestone> | undefined;
   readonly projects?: ReadonlyArray<Project> | undefined;
 }) {
   const gt = useGT();
@@ -384,12 +438,15 @@ export function useCopyBoardMarkdown(input: {
 
     const markdown = formatProjectBoardMarkdown({
       cards: input.cards,
+      allCardsById: input.allCardsById,
       threadsById: markdownThreads,
+      milestonesById: input.milestonesById,
       projects: input.projects,
       labels: {
         columns: {
           todo: m(BOARD_COLUMN_LABELS.todo),
-          doing: m(BOARD_COLUMN_LABELS.doing),
+          building: m(BOARD_COLUMN_LABELS.building),
+          review: m(BOARD_COLUMN_LABELS.review),
           done: m(BOARD_COLUMN_LABELS.done),
         },
         priorities: {
@@ -401,6 +458,8 @@ export function useCopyBoardMarkdown(input: {
         checklist: (done, total) => gt`checklist ${{ done }}/${{ total }}`,
         thread: (title, status) =>
           status ? gt`thread: ${{ title }} · ${{ status }}` : gt`thread: ${{ title }}`,
+        milestone: (name) => gt`milestone: ${{ name }}`,
+        blockedBy: (refs) => gt`blocked by ${{ refs: refs.join(", ") }}`,
       },
     });
     copyToClipboard(markdown, undefined);
@@ -780,11 +839,11 @@ export function BoardMultiSelectFilter(props: {
 
 export function ProjectBoardSkeleton() {
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-5 sm:p-6 md:grid-cols-3">
+    <div className="grid min-h-0 flex-1 grid-cols-1 auto-rows-max gap-4 overflow-x-hidden overflow-y-auto p-5 sm:p-6 md:auto-rows-auto md:grid-cols-[repeat(4,minmax(14rem,1fr))] md:overflow-x-auto md:overflow-y-hidden">
       {PROJECT_BOARD_COLUMNS.map((column) => (
         <div
           key={column}
-          className="flex flex-col gap-3 rounded-xl border border-border/60 bg-muted/25 p-3"
+          className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-muted/25 p-3"
         >
           <Skeleton className="h-5 w-24" />
           <Skeleton className="h-24 w-full" />
@@ -819,11 +878,116 @@ function prefersReducedMotion(): boolean {
   );
 }
 
+function TodoMilestoneGroup(props: {
+  readonly milestoneId: ProjectBoardMilestoneId | null;
+  readonly name: string;
+  readonly projectTitle?: string | undefined;
+  readonly count: number;
+  readonly collapsed: boolean;
+  readonly onToggleCollapse: () => void;
+  readonly canMove: boolean;
+  readonly isEmpty: boolean;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const {
+    milestoneId,
+    name,
+    projectTitle,
+    count,
+    collapsed,
+    onToggleCollapse,
+    canMove,
+    isEmpty,
+    children,
+  } = props;
+  const { setNodeRef, isOver } = useDroppable({
+    id: boardMilestoneDroppableId(milestoneId),
+    disabled: !canMove,
+  });
+
+  const headerTitle = projectTitle ? `${name} · ${count} (${projectTitle})` : `${name} · ${count}`;
+
+  return (
+    <div
+      ref={setNodeRef}
+      data-testid="project-board-milestone-group"
+      data-milestone-id={milestoneId ?? NO_MILESTONE_COLLAPSE_KEY}
+      className={cn(
+        "flex flex-col gap-2 rounded-lg transition-colors",
+        isOver && "bg-muted/50 ring-1 ring-ring/60",
+      )}
+    >
+      <div className="flex items-center justify-between gap-1 px-0.5 pt-1">
+        <SharedTooltipTrigger
+          render={
+            <button
+              type="button"
+              data-testid="project-board-milestone-header"
+              data-milestone-id={milestoneId ?? NO_MILESTONE_COLLAPSE_KEY}
+              aria-expanded={!collapsed}
+              onClick={onToggleCollapse}
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-md px-1 py-0.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            />
+          }
+          label={headerTitle}
+        >
+          {collapsed ? (
+            <ChevronRightIcon aria-hidden className="size-3.5 shrink-0" />
+          ) : (
+            <ChevronDownIcon aria-hidden className="size-3.5 shrink-0" />
+          )}
+          {milestoneId !== null ? <FlagIcon aria-hidden className="size-3 shrink-0" /> : null}
+          <span className="truncate">
+            {name} · {count}
+          </span>
+          {projectTitle ? (
+            <span className="truncate text-2xs font-normal text-muted-foreground/80">
+              ({projectTitle})
+            </span>
+          ) : null}
+        </SharedTooltipTrigger>
+        <SharedTooltipTrigger
+          render={
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost-muted"
+              disabled
+              data-testid="project-board-milestone-start-all"
+              aria-label={gt`Start all`}
+            />
+          }
+          label={gt`Start all (coming soon)`}
+        >
+          <PlayIcon aria-hidden className="size-3" />
+        </SharedTooltipTrigger>
+      </div>
+      {!collapsed ? (
+        isEmpty ? (
+          <div className="rounded-lg border border-dashed border-border/60 px-2.5 py-3 text-center text-2xs text-muted-foreground">
+            <T>Drop cards here</T>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2.5">{children}</div>
+        )
+      ) : null}
+    </div>
+  );
+}
+
 function ProjectBoardColumnSection(props: {
   readonly environmentId: EnvironmentId;
   readonly column: ProjectBoardColumn;
   readonly columnLabel: string;
   readonly cards: ReadonlyArray<ProjectBoardCard>;
+  readonly allCardsById: ReadonlyMap<ProjectBoardCardId, ProjectBoardCard>;
+  readonly milestones?: ReadonlyArray<ProjectBoardMilestone> | undefined;
+  readonly milestonesById?: ReadonlyMap<ProjectBoardMilestoneId, ProjectBoardMilestone> | undefined;
+  readonly showEmptyMilestones?: boolean | undefined;
+  readonly collapsedMilestoneKeys?: ReadonlySet<string> | undefined;
+  readonly onToggleMilestoneCollapse?: ((key: string) => void) | undefined;
+  readonly shakingCardId?: ProjectBoardCardId | null | undefined;
   readonly activeCount: number;
   readonly isDraggingAny: boolean;
   /** Every card on the board, so a card that moved to another column leaves no exit ghost. */
@@ -868,6 +1032,13 @@ function ProjectBoardColumnSection(props: {
     column,
     columnLabel,
     cards,
+    allCardsById,
+    milestones = [],
+    milestonesById,
+    showEmptyMilestones = false,
+    collapsedMilestoneKeys,
+    onToggleMilestoneCollapse,
+    shakingCardId = null,
     activeCount,
     isDraggingAny,
     boardCardIds,
@@ -944,6 +1115,88 @@ function ProjectBoardColumnSection(props: {
   const showArchivedLabel = showArchived
     ? gt`Hide archived (${{ count: archivedDoneCount }})`
     : gt`Show archived (${{ count: archivedDoneCount }})`;
+  const noMilestoneLabel = gt`No milestone`;
+
+  function renderCardItem(card: ProjectBoardCard) {
+    return (
+      <ProjectBoardCardItem
+        key={card.id}
+        environmentId={environmentId}
+        card={card}
+        linkedThread={card.threadId ? (threadsById.get(card.threadId) ?? null) : null}
+        milestone={card.milestoneId ? (milestonesById?.get(card.milestoneId) ?? null) : null}
+        openBlockers={openProjectBoardBlockers(card, allCardsById)}
+        isShaking={shakingCardId === card.id}
+        providerEntryByInstanceId={providerEntryByInstanceId}
+        project={projectsById ? (projectsById.get(card.projectId) ?? null) : null}
+        openOnClick={openOnClick}
+        searchQuery={searchQuery}
+        isArchived={isProjectBoardCardArchived(card)}
+        canEdit={canEdit}
+        canMove={canMove}
+        canDelete={canDelete}
+        canArchive={canArchive}
+        onEdit={onEdit}
+        onMove={onMove}
+        onDelete={onDelete}
+        onArchive={onArchive}
+        onRestore={onRestore}
+        onStartThread={onStartThread}
+        onMarkReviewed={onMarkReviewed}
+        onMarkDone={onMarkDone}
+      />
+    );
+  }
+
+  const todoMilestoneGroups =
+    column === "todo"
+      ? (() => {
+          const cardsByMilestone = new Map<ProjectBoardMilestoneId | null, ProjectBoardCard[]>();
+          for (const card of cards) {
+            const key =
+              card.milestoneId !== null && milestonesById?.has(card.milestoneId)
+                ? card.milestoneId
+                : null;
+            const bucket = cardsByMilestone.get(key);
+            if (bucket !== undefined) {
+              bucket.push(card);
+            } else {
+              cardsByMilestone.set(key, [card]);
+            }
+          }
+          const groups: Array<{
+            readonly key: string;
+            readonly milestoneId: ProjectBoardMilestoneId | null;
+            readonly name: string;
+            readonly projectTitle: string | undefined;
+            readonly cards: ReadonlyArray<ProjectBoardCard>;
+          }> = [];
+          for (const milestone of milestones) {
+            const groupCards = cardsByMilestone.get(milestone.id) ?? [];
+            if (!showEmptyMilestones && groupCards.length === 0) continue;
+            groups.push({
+              key: milestone.id,
+              milestoneId: milestone.id,
+              name: milestone.name,
+              projectTitle: projectsById?.get(milestone.projectId)?.title,
+              cards: groupCards,
+            });
+          }
+          const ungroupedCards = cardsByMilestone.get(null) ?? [];
+          if (ungroupedCards.length > 0 || (showEmptyMilestones && milestones.length > 0)) {
+            groups.push({
+              key: NO_MILESTONE_COLLAPSE_KEY,
+              milestoneId: null,
+              name: noMilestoneLabel,
+              projectTitle: undefined,
+              cards: ungroupedCards,
+            });
+          }
+          return groups;
+        })()
+      : null;
+
+  const useTodoGrouping = todoMilestoneGroups !== null && todoMilestoneGroups.length > 0;
 
   return (
     <section
@@ -952,7 +1205,7 @@ function ProjectBoardColumnSection(props: {
       data-testid={`project-board-column-${column}`}
       data-board-column={column}
       className={cn(
-        "flex min-h-0 flex-col rounded-xl border border-border/60 bg-muted/25",
+        "flex min-h-0 min-w-0 flex-col rounded-xl border border-border/60 bg-muted/25",
         isOver && "border-ring/60 bg-muted/40",
       )}
     >
@@ -1054,7 +1307,49 @@ function ProjectBoardColumnSection(props: {
           strategy={verticalListSortingStrategy}
         >
           <div className="flex min-h-16 flex-col gap-2.5 px-3 pb-3">
-            {cards.length === 0 && exitingCards.length === 0 ? (
+            {useTodoGrouping ? (
+              <>
+                {todoMilestoneGroups.map((group) => (
+                  <TodoMilestoneGroup
+                    key={group.key}
+                    milestoneId={group.milestoneId}
+                    name={group.name}
+                    projectTitle={group.projectTitle}
+                    count={group.cards.reduce(
+                      (total, card) => total + (isProjectBoardCardArchived(card) ? 0 : 1),
+                      0,
+                    )}
+                    collapsed={collapsedMilestoneKeys?.has(group.key) ?? false}
+                    onToggleCollapse={() => onToggleMilestoneCollapse?.(group.key)}
+                    canMove={canMove}
+                    isEmpty={group.cards.length === 0}
+                  >
+                    {group.cards.map(renderCardItem)}
+                  </TodoMilestoneGroup>
+                ))}
+                {exitingCards.map((card) => (
+                  <ProjectBoardExitingCard
+                    key={`exiting:${card.id}`}
+                    environmentId={environmentId}
+                    card={card}
+                    linkedThread={card.threadId ? (threadsById.get(card.threadId) ?? null) : null}
+                    milestone={
+                      card.milestoneId ? (milestonesById?.get(card.milestoneId) ?? null) : null
+                    }
+                    providerEntryByInstanceId={providerEntryByInstanceId}
+                    project={projectsById ? (projectsById.get(card.projectId) ?? null) : null}
+                    searchQuery={searchQuery}
+                    isArchived={isProjectBoardCardArchived(card)}
+                    canEdit={false}
+                    canMove={false}
+                    canDelete={false}
+                    onEdit={onEdit}
+                    onMove={onMove}
+                    onDelete={onDelete}
+                  />
+                ))}
+              </>
+            ) : cards.length === 0 && exitingCards.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border/70 px-3 py-6 text-center">
                 <p className="text-xs text-muted-foreground">
                   <T>No cards</T>
@@ -1068,37 +1363,16 @@ function ProjectBoardColumnSection(props: {
               </div>
             ) : (
               <>
-                {cards.map((card) => (
-                  <ProjectBoardCardItem
-                    key={card.id}
-                    environmentId={environmentId}
-                    card={card}
-                    linkedThread={card.threadId ? (threadsById.get(card.threadId) ?? null) : null}
-                    providerEntryByInstanceId={providerEntryByInstanceId}
-                    project={projectsById ? (projectsById.get(card.projectId) ?? null) : null}
-                    openOnClick={openOnClick}
-                    searchQuery={searchQuery}
-                    isArchived={isProjectBoardCardArchived(card)}
-                    canEdit={canEdit}
-                    canMove={canMove}
-                    canDelete={canDelete}
-                    canArchive={canArchive}
-                    onEdit={onEdit}
-                    onMove={onMove}
-                    onDelete={onDelete}
-                    onArchive={onArchive}
-                    onRestore={onRestore}
-                    onStartThread={onStartThread}
-                    onMarkReviewed={onMarkReviewed}
-                    onMarkDone={onMarkDone}
-                  />
-                ))}
+                {cards.map(renderCardItem)}
                 {exitingCards.map((card) => (
                   <ProjectBoardExitingCard
                     key={`exiting:${card.id}`}
                     environmentId={environmentId}
                     card={card}
                     linkedThread={card.threadId ? (threadsById.get(card.threadId) ?? null) : null}
+                    milestone={
+                      card.milestoneId ? (milestonesById?.get(card.milestoneId) ?? null) : null
+                    }
                     providerEntryByInstanceId={providerEntryByInstanceId}
                     project={projectsById ? (projectsById.get(card.projectId) ?? null) : null}
                     searchQuery={searchQuery}
@@ -1129,6 +1403,15 @@ const BOARD_KEYBOARD_CODES = {
 export function ProjectBoardColumnsView(props: {
   readonly environmentId: EnvironmentId;
   readonly committedCards: ReadonlyArray<ProjectBoardCard>;
+  /** Unfiltered cards by id so blocker status stays accurate when filters/search hide a blocker. */
+  readonly allCardsById?: ReadonlyMap<ProjectBoardCardId, ProjectBoardCard> | undefined;
+  readonly milestones?: ReadonlyArray<ProjectBoardMilestone> | undefined;
+  readonly milestonesById?: ReadonlyMap<ProjectBoardMilestoneId, ProjectBoardMilestone> | undefined;
+  readonly showEmptyMilestones?: boolean | undefined;
+  readonly shakingCardId?: ProjectBoardCardId | null | undefined;
+  readonly onBlockedMove?:
+    | ((card: ProjectBoardCard, openBlockers: ReadonlyArray<ProjectBoardCard>) => void)
+    | undefined;
   readonly archivedDoneCount?: number | undefined;
   readonly showArchived?: boolean | undefined;
   readonly onToggleShowArchived?: (() => void) | undefined;
@@ -1173,6 +1456,12 @@ export function ProjectBoardColumnsView(props: {
   const {
     environmentId,
     committedCards,
+    allCardsById: providedAllCardsById,
+    milestones = [],
+    milestonesById,
+    showEmptyMilestones = false,
+    shakingCardId = null,
+    onBlockedMove,
     archivedDoneCount = 0,
     showArchived = false,
     onToggleShowArchived,
@@ -1205,9 +1494,24 @@ export function ProjectBoardColumnsView(props: {
 
   const [activeCardId, setActiveCardId] = useState<ProjectBoardCardId | null>(null);
   const [dragPreview, setDragPreview] = useState<PendingProjectBoardMove | null>(null);
+  const [collapsedMilestoneIds, setCollapsedMilestoneIds] = useLocalStorage(
+    BOARD_MILESTONE_COLLAPSED_STORAGE_KEY,
+    [],
+    StringArraySchema,
+  );
+  const collapsedMilestoneKeys = new Set(collapsedMilestoneIds);
   const columnsContainerRef = useRef<HTMLDivElement | null>(null);
   const cardRectsRef = useRef<Map<string, DOMRect>>(new Map());
   const flipAnimationsRef = useRef<WeakMap<HTMLElement, Animation>>(new WeakMap());
+
+  const allCardsById =
+    providedAllCardsById ?? new Map(committedCards.map((card) => [card.id, card] as const));
+
+  function handleToggleMilestoneCollapse(key: string) {
+    setCollapsedMilestoneIds((current) =>
+      current.includes(key) ? current.filter((item) => item !== key) : [...current, key],
+    );
+  }
 
   const displayCards =
     dragPreview !== null ? applyProjectBoardMoves(committedCards, [dragPreview]) : committedCards;
@@ -1363,12 +1667,18 @@ export function ProjectBoardColumnsView(props: {
     const overId = String(event.over.id);
     const currentCard = displayCards.find((card) => card.id === cardId);
     if (currentCard === undefined) return;
+    const overMilestone = parseBoardMilestoneDroppableId(overId);
     const overColumn =
-      parseBoardColumnDroppableId(overId) ??
-      displayCards.find((card) => card.id === overId)?.column ??
-      null;
-    // Let SortableContext handle within-column displacement; only preview column changes.
-    if (overColumn === null || overColumn === currentCard.column) return;
+      overMilestone !== null
+        ? "todo"
+        : (parseBoardColumnDroppableId(overId) ??
+          displayCards.find((card) => card.id === overId)?.column ??
+          null);
+    if (overColumn === null) return;
+    const milestoneChanged =
+      overMilestone !== null && overMilestone.milestoneId !== currentCard.milestoneId;
+    // Let SortableContext handle within-column displacement; preview column or milestone changes.
+    if (overColumn === currentCard.column && !milestoneChanged) return;
     const placement = computeBoardCardDropPlacement({
       displayCards,
       activeCardId: cardId,
@@ -1381,6 +1691,7 @@ export function ProjectBoardColumnsView(props: {
       projectId: currentCard.projectId,
       column: placement.column,
       beforeCardId: placement.beforeCardId,
+      ...(placement.milestoneId !== undefined ? { milestoneId: placement.milestoneId } : {}),
     });
   }
 
@@ -1401,6 +1712,13 @@ export function ProjectBoardColumnsView(props: {
     if (placement === null) return;
     const card = committedCards.find((item) => item.id === cardId);
     if (card === undefined) return;
+    if (placement.column === "building") {
+      const openBlockers = openProjectBoardBlockers(card, allCardsById);
+      if (openBlockers.length > 0) {
+        onBlockedMove?.(card, openBlockers);
+        return;
+      }
+    }
     onDropCard(card, placement, displayCards);
   }
 
@@ -1419,9 +1737,11 @@ export function ProjectBoardColumnsView(props: {
       const card = committedCards.find((item) => item.id === active.id);
       const overId = String(over.id);
       const overColumn =
-        parseBoardColumnDroppableId(overId) ??
-        displayCards.find((item) => item.id === overId)?.column ??
-        null;
+        parseBoardMilestoneDroppableId(overId) !== null
+          ? "todo"
+          : (parseBoardColumnDroppableId(overId) ??
+            displayCards.find((item) => item.id === overId)?.column ??
+            null);
       if (!card || !overColumn) return undefined;
       return gt`Card ${{ title: card.title }} is over ${{ column: m(BOARD_COLUMN_LABELS[overColumn]) }}`;
     },
@@ -1430,10 +1750,19 @@ export function ProjectBoardColumnsView(props: {
       if (!card || !over) return undefined;
       const overId = String(over.id);
       const overColumn =
-        parseBoardColumnDroppableId(overId) ??
-        displayCards.find((item) => item.id === overId)?.column ??
-        null;
+        parseBoardMilestoneDroppableId(overId) !== null
+          ? "todo"
+          : (parseBoardColumnDroppableId(overId) ??
+            displayCards.find((item) => item.id === overId)?.column ??
+            null);
       if (!overColumn) return undefined;
+      if (overColumn === "building") {
+        const openBlockers = openProjectBoardBlockers(card, allCardsById);
+        const firstBlocker = openBlockers[0];
+        if (firstBlocker !== undefined) {
+          return gt`${{ cardRef: formatProjectBoardCardRef(card) }} is blocked by ${{ blockerRef: formatProjectBoardCardRef(firstBlocker) }} (${{ column: m(BOARD_COLUMN_LABELS[firstBlocker.column]) }})`;
+        }
+      }
       return gt`Dropped card ${{ title: card.title }} in ${{ column: m(BOARD_COLUMN_LABELS[overColumn]) }}`;
     },
     onDragCancel({ active }) {
@@ -1447,7 +1776,7 @@ export function ProjectBoardColumnsView(props: {
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={closestCorners}
+      collisionDetection={boardCollisionDetection}
       accessibility={{ announcements: dndAnnouncements }}
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
@@ -1457,7 +1786,7 @@ export function ProjectBoardColumnsView(props: {
       <div
         ref={columnsContainerRef}
         onKeyDown={handleColumnsKeyDown}
-        className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-5 sm:p-6 md:grid-cols-3 md:overflow-hidden"
+        className="grid min-h-0 flex-1 grid-cols-1 auto-rows-max gap-4 overflow-x-hidden overflow-y-auto p-5 sm:p-6 md:auto-rows-auto md:grid-cols-[repeat(4,minmax(14rem,1fr))] md:overflow-x-auto md:overflow-y-hidden"
       >
         {PROJECT_BOARD_COLUMNS.map((column) => {
           const columnCards = displayCards.filter((card) => card.column === column);
@@ -1472,6 +1801,13 @@ export function ProjectBoardColumnsView(props: {
               column={column}
               columnLabel={m(BOARD_COLUMN_LABELS[column])}
               cards={columnCards}
+              allCardsById={allCardsById}
+              milestones={column === "todo" ? milestones : undefined}
+              milestonesById={milestonesById}
+              showEmptyMilestones={showEmptyMilestones}
+              collapsedMilestoneKeys={collapsedMilestoneKeys}
+              onToggleMilestoneCollapse={handleToggleMilestoneCollapse}
+              shakingCardId={shakingCardId}
               activeCount={activeCount}
               isDraggingAny={activeCardId !== null}
               boardCardIds={boardCardIds}
@@ -1514,6 +1850,10 @@ export function ProjectBoardColumnsView(props: {
             linkedThread={
               activeCard.threadId ? (threadsById.get(activeCard.threadId) ?? null) : null
             }
+            milestone={
+              activeCard.milestoneId ? (milestonesById?.get(activeCard.milestoneId) ?? null) : null
+            }
+            openBlockers={openProjectBoardBlockers(activeCard, allCardsById)}
             providerEntryByInstanceId={providerEntryByInstanceId}
             project={projectsById ? (projectsById.get(activeCard.projectId) ?? null) : null}
             canEdit={canEdit}

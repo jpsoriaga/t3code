@@ -9191,8 +9191,19 @@
   "a14cd05459c6a7aa": "Board-Breadcrumb",
   "92e0c20d16914811": "Labels",
   "b05931f157569956": "Karte hinzufügen",
+  "2a8fee172a005c19": "Projektboard-Einstellungen",
+  "221ed268ffc07638": ["Projektboard-Einstellungen (", ["project"], ")"],
   "14743fafa86e5729": "Alle Boards",
   "5c78ae20b9d5aedf": "Karte hinzufügen",
+  "9c84385265a9b95b": [
+    "Karten-ID-Präfix (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")…"
+  ],
+  "f3ff260a15bce466": "Meilensteine…",
   "1d716405b9369793": "Board konnte nicht geladen werden",
   "9bbecec926c3b695": "Wiederholen",
   "fed71aaee2c0bf20": "Arbeit über alle Projekte hinweg planen",
@@ -9228,6 +9239,7 @@
   "17749adcfb3f63fc": "Punkt hinzufügen oder Markdown-Checkliste einfügen",
   "91e6f9f4975bde0c": "Checkliste",
   "64c09a5c6bbba369": "Kein Thread",
+  "726443d37e78fba3": "Kein Meilenstein",
   "31a015355ca74dc7": "Thread nicht verfügbar",
   "f00d7aef855de9f8": [["title"], " (archiviert)"],
   "e0fee468937fdb90": "Was muss erledigt werden?",
@@ -9238,6 +9250,11 @@
   "c363d5f79223d724": ["Label ", ["label"], " entfernen"],
   "ca1a08cd631d9a05": "Maximal 5 Labels",
   "2f7527171e1178c5": "Label hinzufügen und Eingabetaste drücken",
+  "5eb143fcfce2f9c5": "Meilenstein",
+  "58d515d869f49a2d": ["Blocker entfernen: ", ["label"]],
+  "f3a47f83516118ad": "Blockiert durch",
+  "f48c16d31ac5c746": "Maximal 20 Blocker",
+  "86f06fddd3c9fcef": "Karten nach ID oder Titel suchen",
   "8b479a8cc85ec5d8": "Threads durchsuchen",
   "f24aca34d0bbdfb0": [
     "Karte hinzufügen zu ",
@@ -9265,6 +9282,9 @@
     },
     ", daher wird diese Karte getrennt."
   ],
+  "d571b96c7464d24e": "Meilenstein",
+  "5a6f70a62a4cd1c6": "Blockiert durch",
+  "7e806c9d587458dc": "Keine passenden Karten",
   "fa2b2231479fe84d": "Verknüpfter Thread",
   "82d19e72f239570e": "Keine passenden Threads",
   "c8a6233e587d0600": "Prompt kopiert",
@@ -9274,6 +9294,9 @@
   "6b0458faf9a0a39a": "Läuft",
   "281abb40310e90ac": "Wartet auf Eingabe",
   "7486307de17363eb": "Fehler",
+  "7c8ec03b08eeb8d8": ["Blockiert durch ", ["ref"], " (", ["column"], ") +", ["count"]],
+  "4ae2b116d49ff5da": ["Blockiert durch ", ["ref"], " (", ["column"], ")"],
+  "9271f6464e102e5a": "Thread starten",
   "83d6fe90e4598809": ["Kartenaktionen für ", ["title"]],
   "81a8067b4922e7f8": "Kartenaktionen",
   "dd69be55ab88a9c5": ["Karte ", ["title"], " wiederherstellen"],
@@ -9281,7 +9304,6 @@
   "3ab9e37b9411f0dc": "Als geprüft markieren",
   "a881f20ee1d07f09": "Als erledigt markieren",
   "5f40059a9d7e2d68": "Erledigt",
-  "9271f6464e102e5a": "Thread starten",
   "69cbfb1272fdab0f": "Prompt kopieren",
   "a8a44fa2fe5e6d52": ["Karte ", ["title"], " verschieben"],
   "b7e516bfb83821e4": "Verschieben nach",
@@ -9303,6 +9325,35 @@
   ],
   "1d72cc9cf08ab0d4": "Archiviert",
   "739ddc8af3f10901": "Bereit zur Prüfung",
+  "61952892d83845a5": [
+    "Blockiert durch ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " +",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "87350ac4eb16c939": [
+    "Blockiert durch ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "23a8bc6d282c6b72": [
     "aktualisiert ",
     {
@@ -9314,6 +9365,68 @@
   "9eda62107551fc6d": "Alle Projekte",
   "f798950d48d715f9": "Noch keine Karten",
   "aa13605b98ce4582": "Behalte offene Aufgaben für dieses Projekt im Blick.",
+  "95257ea174ab7249": "Kartenpräfix konnte nicht aktualisiert werden",
+  "8395faeb35530efc": "Kartenpräfix konnte nicht aktualisiert werden.",
+  "bd770f371e0312ad": "z. B. T3",
+  "6b428248abe7ecaf": "Meilenstein konnte nicht erstellt werden",
+  "9c96714aa6190056": "Meilenstein konnte nicht erstellt werden.",
+  "078dadfca7ec4ab1": "Meilenstein konnte nicht umbenannt werden",
+  "e6a156a1a3a35672": "Meilenstein konnte nicht umbenannt werden.",
+  "6a88ad59b09e2282": "Meilenstein konnte nicht neu angeordnet werden",
+  "6fcdd5819e7ed4b4": "Meilenstein konnte nicht neu angeordnet werden.",
+  "7eb33aa20a6aa2ae": "Meilenstein konnte nicht gelöscht werden",
+  "0c13bfed24df4131": "Meilenstein konnte nicht gelöscht werden.",
+  "9913d1f54071e9fa": "Neuer Meilensteinname (z. B. v1.2)",
+  "fd4ef09e33ceefd9": "Neuer Meilensteinname",
+  "424fd5f2d8c57264": "Meilenstein umbenennen",
+  "a9fe481326dfb9af": "Meilensteinname speichern",
+  "6e981fbe3388f56a": "Umbenennen abbrechen",
+  "77ed3a8ee4c895f3": [["name"], " nach oben verschieben"],
+  "d01cbbcbbb3545c6": "Nach oben",
+  "efea9381e4240de0": [["name"], " nach unten verschieben"],
+  "020d18c320e5dd3f": "Nach unten",
+  "12ba7656499a5d7b": [["name"], " umbenennen"],
+  "d810ec7c6078968a": [["name"], " löschen"],
+  "dda0b75fc5854fda": "Löschen",
+  "b1fbff95c333762a": "Karten-ID-Präfix",
+  "89cd76d461a466e2": [
+    "Neue Karten in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " verwenden dieses Präfix. Bestehende Karten-IDs ändern sich nicht."
+  ],
+  "b6b7dc07056e0028": "Präfix",
+  "d43317a5e0a95319": "1 bis 6 Buchstaben oder Ziffern (A–Z, 0–9) verwenden.",
+  "b8919280f2d572cd": [
+    "Meilensteine (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "2c5c798252f91fdc": "Hinzufügen",
+  "e8c06edfe336a233": "Noch keine Meilensteine. Erstelle einen, um Karten in „Zu erledigen“ zu gruppieren.",
+  "fb4516dffeebe159": "Fertig",
+  "fcf22ec6663431ee": "Meilenstein löschen?",
+  "4ea93ad68c89acb4": [
+    "Karten in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " werden nach „Kein Meilenstein“ verschoben."
+  ],
+  "56a9a2b6800dc38a": [
+    ["cardRef"],
+    " wird durch ",
+    ["blockerRef"],
+    " (",
+    ["column"],
+    ") blockiert"
+  ],
   "46a23a5e6669798b": "Karte konnte nicht aktualisiert werden",
   "f6ce90371707494d": "Fehler beim Aktualisieren der Karte.",
   "f0c853960ababaca": "Checkliste konnte nicht aktualisiert werden",
@@ -9353,6 +9466,8 @@
   "7b6fa2d25194b43a": ["Checkliste ", ["done"], "/", ["total"]],
   "918750c730b4cb95": ["Thread: ", ["title"], " · ", ["status"]],
   "9e259392c649c774": ["Thread: ", ["title"]],
+  "36fc753aee7e9826": ["Meilenstein: ", ["name"]],
+  "6c91d0c4e5076c4f": ["blockiert durch ", ["refs"]],
   "c16428509d6110d8": "Karten durchsuchen",
   "7396d44bd1e6a2d7": "Suche leeren",
   "e958b816eb430933": "Karte hinzufügen…",
@@ -9369,6 +9484,8 @@
       }
     ]
   ],
+  "1a7756ff0f96c927": "Alle starten",
+  "b8c8b7b567306bac": "Alle starten (demnächst verfügbar)",
   "5ced38e8849eda2d": ["Archivierte ausblenden (", ["count"], ")"],
   "6ddd6cfe9ceba5cc": ["Archivierte anzeigen (", ["count"], ")"],
   "993710fc0662fbaf": "Aktionen für Spalte Erledigt",
@@ -9391,6 +9508,7 @@
     ]
   ],
   "3fe9728594a7340c": "Filter zurücksetzen",
+  "6c0a7356da0477e1": "Karten hier ablegen",
   "325f8edb75816618": [
     "Archivierte ausblenden (",
     {
@@ -9487,7 +9605,8 @@
     }
   ],
   "99398ee643acc478": "Offen",
-  "b23ea4176eda616b": "In Arbeit",
+  "d45febdc1c378009": "In Arbeit",
+  "57a702bb74ef655d": "Prüfung",
   "7f2fab557c25a6da": "Erledigt",
   "81b8334350831549": "Keine",
   "b7ef9f0200d20db5": "Niedrig",
@@ -12047,7 +12166,6 @@
   "24cb12984b89efcc": "Geräte, die sich bei deinem T3-Connect-Konto anmelden, warten, bis jemand, der hier bereits verbunden ist, sie genehmigt.",
   "830c0d59f168e295": "Vernetze deine Geräte. Veröffentliche diese Umgebung und verbinde die übrigen, alles an einem Ort.",
   "caaf2ca5395728f5": "Nicht mehr anzeigen",
-  "fb4516dffeebe159": "Fertig",
   "a4461ecfdea68985": "In deinem Konto sind noch keine anderen Umgebungen veröffentlicht. Veröffentliche eine von einem anderen Gerät, dann erscheint sie hier.",
   "1a8f76b3aee18b3c": "Aktuelle Installation wird geprüft",
   "eff1b91c43c2b398": "Warte auf das Installationsprogramm",
@@ -17336,7 +17454,6 @@
   "0b433751692060bb": "Verbinde dich mit einer Umgebung, bevor du dieses Profil entfernst.",
   "57b2f819950c1dde": "Profildaten konnten nicht gelöscht werden. Versuch es erneut.",
   "92644435a810d293": "Profile trennen Cookies und Anmeldungen. Inkognito-Daten werden beim Schließen der App gelöscht.",
-  "12ba7656499a5d7b": [["name"], " umbenennen"],
   "45c58c290029a7fc": "Standard",
   "dffcdfb797dc8a95": ["Optionen für ", ["name"]],
   "0a50dcfccedd6ac3": "Verbinde dich mit einer Umgebung, um Profildaten zu löschen",
@@ -17759,8 +17876,6 @@
   "ad4c0dc7cb149010": "Neu starten und ausschalten",
   "6cf55bab5d92fa90": "Neu starten und einschalten",
   "cf6dd5eb5d624b4b": "Mikrofone, bevorzugte zuerst",
-  "77ed3a8ee4c895f3": [["name"], " nach oben verschieben"],
-  "efea9381e4240de0": [["name"], " nach unten verschieben"],
   "83cae9e2273bb008": [["name"], " vergessen"],
   "e78e2b3c49707388": "Nicht verbunden",
   "6cb2ba29a0e46a59": "Mikrofontest ist in diesem Browser nicht verfügbar. Verwende HTTPS oder die Desktop-App.",
@@ -17940,7 +18055,6 @@
   "b7820a37d8ff1918": "Repositorys in diesem Ordner gehören zum Projekt, sobald sie dort liegen. Füge einen Ordner hinzu, um eines von woanders einzubinden.",
   "111a44209dc6e701": "Entfernen",
   "daafb41c2b3c066f": "In Arbeitsbereichsdatei",
-  "2c5c798252f91fdc": "Hinzufügen",
   "7e4d1ce9725c2327": "Verfolge ein Repository oder einen Ordner an beliebiger Stelle auf dem Rechner dieses Projekts.",
   "477d4252dc7c3df4": "Ordnerpfad",
   "d00aa47a947923ee": "Ordner werden geladen…",
@@ -20713,7 +20827,6 @@
     ["name"],
     " nicht mehr verwenden; die Datei bleibt auf der Festplatte"
   ],
-  "d810ec7c6078968a": [["name"], " löschen"],
   "07eef13e9bd59a25": "Wörter hinzufügen, durch Kommas getrennt",
   "79bd76f73cb78738": ["Ein Wort oder eine Phrase zu ", ["label"], " hinzufügen"],
   "77c7740b0f77268b": ["Alias für ", ["term"]],

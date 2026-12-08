@@ -3361,6 +3361,12 @@ export const layerWsRpc = (
         [WS_METHODS.projectBoardDeleteCard]: (input) => projectBoard.deleteCard(input),
         [WS_METHODS.projectBoardEditChecklist]: (input) => projectBoard.editChecklist(input),
         [WS_METHODS.projectBoardSetArchived]: (input) => projectBoard.setArchived(input),
+        [WS_METHODS.projectBoardListProjectSettings]: () => projectBoard.listProjectSettings(),
+        [WS_METHODS.projectBoardSetCardPrefix]: (input) => projectBoard.setCardPrefix(input),
+        [WS_METHODS.projectBoardCreateMilestone]: (input) => projectBoard.createMilestone(input),
+        [WS_METHODS.projectBoardRenameMilestone]: (input) => projectBoard.renameMilestone(input),
+        [WS_METHODS.projectBoardMoveMilestone]: (input) => projectBoard.moveMilestone(input),
+        [WS_METHODS.projectBoardDeleteMilestone]: (input) => projectBoard.deleteMilestone(input),
         [WS_METHODS.workspaceLayoutCommands]: (input) =>
           taskFolders.layoutCommands(input.projectId),
         // The one place an approval is recorded: a person's client session, behind the scope.

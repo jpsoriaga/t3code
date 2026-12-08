@@ -9058,8 +9058,19 @@
   "a14cd05459c6a7aa": "Brödsmulor för tavla",
   "92e0c20d16914811": "Etiketter",
   "b05931f157569956": "Lägg till kort",
+  "2a8fee172a005c19": "Inställningar för projekttavla",
+  "221ed268ffc07638": ["Inställningar för projekttavla (", ["project"], ")"],
   "14743fafa86e5729": "Alla tavlor",
   "5c78ae20b9d5aedf": "Lägg till kort",
+  "9c84385265a9b95b": [
+    "Kort-ID-prefix (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")…"
+  ],
+  "f3ff260a15bce466": "Milstolpar…",
   "1d716405b9369793": "Kunde inte ladda tavlan",
   "9bbecec926c3b695": "Försök igen",
   "fed71aaee2c0bf20": "Planera arbete i alla projekt",
@@ -9095,6 +9106,7 @@
   "17749adcfb3f63fc": "Lägg till en punkt eller klistra in en checklista i Markdown",
   "91e6f9f4975bde0c": "Checklista",
   "64c09a5c6bbba369": "Ingen tråd",
+  "726443d37e78fba3": "Ingen milstolpe",
   "31a015355ca74dc7": "Tråd ej tillgänglig",
   "f00d7aef855de9f8": [["title"], " (arkiverad)"],
   "e0fee468937fdb90": "Vad behöver göras?",
@@ -9105,6 +9117,11 @@
   "c363d5f79223d724": ["Ta bort etikett ", ["label"]],
   "ca1a08cd631d9a05": "Högst 5 etiketter",
   "2f7527171e1178c5": "Lägg till etikett och tryck på Enter",
+  "5eb143fcfce2f9c5": "Milstolpe",
+  "58d515d869f49a2d": ["Ta bort blockering ", ["label"]],
+  "f3a47f83516118ad": "Blockerad av",
+  "f48c16d31ac5c746": "Högst 20 blockeringar",
+  "86f06fddd3c9fcef": "Sök kort efter ID eller titel",
   "8b479a8cc85ec5d8": "Sök trådar",
   "f24aca34d0bbdfb0": [
     "Lägg till kort i ",
@@ -9132,6 +9149,9 @@
     },
     ", så det här kortet kommer att kopplas bort."
   ],
+  "d571b96c7464d24e": "Milstolpe",
+  "5a6f70a62a4cd1c6": "Blockerad av",
+  "7e806c9d587458dc": "Inga matchande kort",
   "fa2b2231479fe84d": "Länkad tråd",
   "82d19e72f239570e": "Inga matchande trådar",
   "c8a6233e587d0600": "Prompt kopierad",
@@ -9141,6 +9161,9 @@
   "6b0458faf9a0a39a": "Körs",
   "281abb40310e90ac": "Väntar på inmatning",
   "7486307de17363eb": "Fel",
+  "7c8ec03b08eeb8d8": ["Blockerad av ", ["ref"], " (", ["column"], ") +", ["count"]],
+  "4ae2b116d49ff5da": ["Blockerad av ", ["ref"], " (", ["column"], ")"],
+  "9271f6464e102e5a": "Starta tråd",
   "83d6fe90e4598809": ["Kortåtgärder för ", ["title"]],
   "81a8067b4922e7f8": "Kortåtgärder",
   "dd69be55ab88a9c5": ["Återställ kort ", ["title"]],
@@ -9148,7 +9171,6 @@
   "3ab9e37b9411f0dc": "Markera som granskad",
   "a881f20ee1d07f09": "Markera som klar",
   "5f40059a9d7e2d68": "Klar",
-  "9271f6464e102e5a": "Starta tråd",
   "69cbfb1272fdab0f": "Kopiera prompt",
   "a8a44fa2fe5e6d52": ["Flytta kort ", ["title"]],
   "b7e516bfb83821e4": "Flytta till",
@@ -9170,6 +9192,35 @@
   ],
   "1d72cc9cf08ab0d4": "Arkiverat",
   "739ddc8af3f10901": "Redo för granskning",
+  "61952892d83845a5": [
+    "Blockerad av ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " +",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "87350ac4eb16c939": [
+    "Blockerad av ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "23a8bc6d282c6b72": [
     "uppdaterad ",
     {
@@ -9181,6 +9232,61 @@
   "9eda62107551fc6d": "Alla projekt",
   "f798950d48d715f9": "Inga kort ännu",
   "aa13605b98ce4582": "Håll koll på väntande arbete för det här projektet.",
+  "95257ea174ab7249": "Kunde inte uppdatera kortprefix",
+  "8395faeb35530efc": "Det gick inte att uppdatera kortprefixet.",
+  "bd770f371e0312ad": "t.ex. T3",
+  "6b428248abe7ecaf": "Kunde inte skapa milstolpe",
+  "9c96714aa6190056": "Det gick inte att skapa milstolpen.",
+  "078dadfca7ec4ab1": "Kunde inte byta namn på milstolpe",
+  "e6a156a1a3a35672": "Det gick inte att byta namn på milstolpen.",
+  "6a88ad59b09e2282": "Kunde inte ändra ordning på milstolpe",
+  "6fcdd5819e7ed4b4": "Det gick inte att ändra ordning på milstolpen.",
+  "7eb33aa20a6aa2ae": "Kunde inte ta bort milstolpe",
+  "0c13bfed24df4131": "Det gick inte att ta bort milstolpen.",
+  "9913d1f54071e9fa": "Nytt milstolpsnamn (t.ex. v1.2)",
+  "fd4ef09e33ceefd9": "Nytt milstolpsnamn",
+  "424fd5f2d8c57264": "Byt namn på milstolpe",
+  "a9fe481326dfb9af": "Spara milstolpsnamn",
+  "6e981fbe3388f56a": "Avbryt namnbyte",
+  "77ed3a8ee4c895f3": ["Flytta upp ", ["name"]],
+  "d01cbbcbbb3545c6": "Flytta upp",
+  "efea9381e4240de0": ["Flytta ned ", ["name"]],
+  "020d18c320e5dd3f": "Flytta ned",
+  "12ba7656499a5d7b": ["Byt namn på ", ["name"]],
+  "d810ec7c6078968a": ["Ta bort ", ["name"]],
+  "dda0b75fc5854fda": "Ta bort",
+  "b1fbff95c333762a": "Kort-ID-prefix",
+  "89cd76d461a466e2": [
+    "Nya kort i ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " använder detta prefix. Befintliga kort-ID:n ändras inte."
+  ],
+  "b6b7dc07056e0028": "Prefix",
+  "d43317a5e0a95319": "Använd 1 till 6 bokstäver eller siffror (A–Z, 0–9).",
+  "b8919280f2d572cd": [
+    "Milstolpar (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "2c5c798252f91fdc": "Lägg till",
+  "e8c06edfe336a233": "Inga milstolpar ännu. Skapa en för att gruppera kort i Att göra.",
+  "fb4516dffeebe159": "Klar",
+  "fcf22ec6663431ee": "Ta bort milstolpe?",
+  "4ea93ad68c89acb4": [
+    "Kort i ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " flyttas till ”Ingen milstolpe”."
+  ],
+  "56a9a2b6800dc38a": [["cardRef"], " blockeras av ", ["blockerRef"], " (", ["column"], ")"],
   "46a23a5e6669798b": "Kunde inte uppdatera kort",
   "f6ce90371707494d": "Det gick inte att uppdatera kortet.",
   "f0c853960ababaca": "Det gick inte att uppdatera checklistan",
@@ -9220,6 +9326,8 @@
   "7b6fa2d25194b43a": ["checklista ", ["done"], "/", ["total"]],
   "918750c730b4cb95": ["tråd: ", ["title"], " · ", ["status"]],
   "9e259392c649c774": ["tråd: ", ["title"]],
+  "36fc753aee7e9826": ["milstolpe: ", ["name"]],
+  "6c91d0c4e5076c4f": ["blockerad av ", ["refs"]],
   "c16428509d6110d8": "Sök kort",
   "7396d44bd1e6a2d7": "Rensa sökning",
   "e958b816eb430933": "Lägg till ett kort…",
@@ -9236,6 +9344,8 @@
       }
     ]
   ],
+  "1a7756ff0f96c927": "Starta alla",
+  "b8c8b7b567306bac": "Starta alla (kommer snart)",
   "5ced38e8849eda2d": ["Dölj arkiverade (", ["count"], ")"],
   "6ddd6cfe9ceba5cc": ["Visa arkiverade (", ["count"], ")"],
   "993710fc0662fbaf": "Åtgärder för kolumnen Klart",
@@ -9258,6 +9368,7 @@
     ]
   ],
   "3fe9728594a7340c": "Rensa filter",
+  "6c0a7356da0477e1": "Släpp kort här",
   "325f8edb75816618": [
     "Dölj arkiverade (",
     {
@@ -9354,7 +9465,8 @@
     }
   ],
   "99398ee643acc478": "Att göra",
-  "b23ea4176eda616b": "Pågår",
+  "d45febdc1c378009": "Pågår",
+  "57a702bb74ef655d": "Granskning",
   "7f2fab557c25a6da": "Klart",
   "81b8334350831549": "Ingen",
   "b7ef9f0200d20db5": "Låg",
@@ -11872,7 +11984,6 @@
   "24cb12984b89efcc": "Enheter som loggar in på ditt T3 Connect-konto väntar tills någon som redan är ansluten här godkänner dem.",
   "830c0d59f168e295": "Knyt ihop dina enheter. Publicera den här miljön och anslut resten, allt på ett ställe.",
   "caaf2ca5395728f5": "Visa inte det här igen",
-  "fb4516dffeebe159": "Klar",
   "a4461ecfdea68985": "Inga andra miljöer är publicerade på ditt konto än. Publicera en från en annan enhet så visas den här.",
   "1a8f76b3aee18b3c": "Kontrollerar aktuell installation",
   "eff1b91c43c2b398": "Väntar på installationsprogrammet",
@@ -17172,7 +17283,6 @@
   "0b433751692060bb": "Anslut till en miljö innan du tar bort den här profilen.",
   "57b2f819950c1dde": "Profildata kunde inte tas bort. Försök igen.",
   "92644435a810d293": "Profiler håller isär cookies och inloggningar. Inkognitodata rensas när appen stängs.",
-  "12ba7656499a5d7b": ["Byt namn på ", ["name"]],
   "45c58c290029a7fc": "Standard",
   "dffcdfb797dc8a95": ["Alternativ för ", ["name"]],
   "0a50dcfccedd6ac3": "Anslut till en miljö för att rensa profildata",
@@ -17591,8 +17701,6 @@
   "ad4c0dc7cb149010": "Starta om och stäng av",
   "6cf55bab5d92fa90": "Starta om och aktivera",
   "cf6dd5eb5d624b4b": "Mikrofoner, föredragen först",
-  "77ed3a8ee4c895f3": ["Flytta upp ", ["name"]],
-  "efea9381e4240de0": ["Flytta ned ", ["name"]],
   "83cae9e2273bb008": ["Glöm ", ["name"]],
   "e78e2b3c49707388": "Inte ansluten",
   "6cb2ba29a0e46a59": "Mikrofontest är inte tillgängligt i den här webbläsaren. Använd HTTPS eller skrivbordsappen.",
@@ -17768,7 +17876,6 @@
   "b7820a37d8ff1918": "Repon i den här mappen ingår i projektet så snart de finns där. Lägg till en mapp för att ta med ett från en annan plats.",
   "111a44209dc6e701": "Ta bort",
   "daafb41c2b3c066f": "I arbetsytefilen",
-  "2c5c798252f91fdc": "Lägg till",
   "7e4d1ce9725c2327": "Spåra ett repo eller en mapp var som helst på projektets dator.",
   "477d4252dc7c3df4": "Mappsökväg",
   "d00aa47a947923ee": "Läser in mappar…",
@@ -20545,7 +20652,6 @@
   "f3df412f1662e110": [["percent"], " % nedladdat"],
   "635dac88b4f0e978": ["Avbryt nedladdningen av ", ["name"]],
   "0387aace40c65bee": ["Sluta använda din ", ["name"], "-fil; filen ligger kvar på disken"],
-  "d810ec7c6078968a": ["Ta bort ", ["name"]],
   "07eef13e9bd59a25": "Lägg till ord, avgränsade med kommatecken",
   "79bd76f73cb78738": ["Lägg till ett ord eller en fras i ", ["label"]],
   "77c7740b0f77268b": ["Alias för ", ["term"]],

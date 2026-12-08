@@ -1,5 +1,7 @@
+import { closestCorners, pointerWithin, type CollisionDetection } from "@dnd-kit/core";
 import {
   PROJECT_BOARD_COLUMNS,
+  ProjectBoardMilestoneId,
   type ProjectBoardCard,
   type ProjectBoardCardId,
   type ProjectBoardColumn,
@@ -7,10 +9,13 @@ import {
 } from "@t3tools/contracts";
 
 const COLUMN_DROPPABLE_PREFIX = "column:";
+const MILESTONE_DROPPABLE_PREFIX = "milestone:";
+const NO_MILESTONE_KEY = "none";
 
 export interface ProjectBoardPlacement {
   readonly column: ProjectBoardColumn;
   readonly beforeCardId: ProjectBoardCardId | null;
+  readonly milestoneId?: ProjectBoardMilestoneId | null | undefined;
 }
 
 export function boardColumnDroppableId(column: ProjectBoardColumn): string {
@@ -25,6 +30,56 @@ export function parseBoardColumnDroppableId(id: string): ProjectBoardColumn | nu
     : null;
 }
 
+export function boardMilestoneDroppableId(milestoneId: ProjectBoardMilestoneId | null): string {
+  return `${MILESTONE_DROPPABLE_PREFIX}${milestoneId ?? NO_MILESTONE_KEY}`;
+}
+
+export function parseBoardMilestoneDroppableId(
+  id: string,
+): { readonly milestoneId: ProjectBoardMilestoneId | null } | null {
+  if (!id.startsWith(MILESTONE_DROPPABLE_PREFIX)) return null;
+  const raw = id.slice(MILESTONE_DROPPABLE_PREFIX.length);
+  if (!raw) return null;
+  return {
+    milestoneId: raw === NO_MILESTONE_KEY ? null : ProjectBoardMilestoneId.make(raw),
+  };
+}
+
+/**
+ * Prefers the pointer's direct target (a card other than the dragged card, else a milestone group,
+ * else a column) so empty milestone groups in Todo receive drops instead of losing to a nearby
+ * card or the enclosing column. Falls back to `closestCorners` for keyboard drags or when the
+ * pointer is outside any droppable.
+ */
+export const boardCollisionDetection: CollisionDetection = (args) => {
+  const pointerCollisions = pointerWithin(args);
+  if (pointerCollisions.length > 0) {
+    const activeId = String(args.active.id);
+    const cardTargets = pointerCollisions.filter((collision) => {
+      const id = String(collision.id);
+      return (
+        id !== activeId &&
+        parseBoardColumnDroppableId(id) === null &&
+        parseBoardMilestoneDroppableId(id) === null
+      );
+    });
+    if (cardTargets.length > 0) return cardTargets;
+
+    const milestoneTargets = pointerCollisions.filter(
+      (collision) => parseBoardMilestoneDroppableId(String(collision.id)) !== null,
+    );
+    if (milestoneTargets.length > 0) return milestoneTargets;
+
+    const columnTargets = pointerCollisions.filter(
+      (collision) => parseBoardColumnDroppableId(String(collision.id)) !== null,
+    );
+    if (columnTargets.length > 0) return columnTargets;
+
+    return pointerCollisions;
+  }
+  return closestCorners(args);
+};
+
 function currentCardPlacement(
   cards: ReadonlyArray<ProjectBoardCard>,
   cardId: ProjectBoardCardId,
@@ -37,6 +92,7 @@ function currentCardPlacement(
   return {
     column: card.column,
     beforeCardId: next ? next.id : null,
+    milestoneId: card.milestoneId,
   };
 }
 
@@ -45,7 +101,13 @@ function placementsEqual(
   right: ProjectBoardPlacement | null,
 ): boolean {
   if (left === null || right === null) return left === right;
-  return left.column === right.column && left.beforeCardId === right.beforeCardId;
+  if (left.column !== right.column || left.beforeCardId !== right.beforeCardId) {
+    return false;
+  }
+  if (right.milestoneId !== undefined && left.milestoneId !== right.milestoneId) {
+    return false;
+  }
+  return true;
 }
 
 export function computeBoardCardDropPlacement(input: {
@@ -59,6 +121,15 @@ export function computeBoardCardDropPlacement(input: {
   const activeCard = displayCards.find((card) => card.id === activeCardId);
   if (activeCard === undefined) return null;
 
+  const overMilestone = parseBoardMilestoneDroppableId(overId);
+  if (overMilestone !== null) {
+    return {
+      column: "todo",
+      beforeCardId: null,
+      milestoneId: overMilestone.milestoneId,
+    };
+  }
+
   const overColumn = parseBoardColumnDroppableId(overId);
   if (overColumn !== null) {
     return { column: overColumn, beforeCardId: null };
@@ -68,6 +139,10 @@ export function computeBoardCardDropPlacement(input: {
   if (overCard === undefined) return null;
 
   const targetColumn = overCard.column;
+  const milestoneUpdate =
+    targetColumn === "todo" && overCard.projectId === activeCard.projectId
+      ? { milestoneId: overCard.milestoneId }
+      : {};
   const columnCards = displayCards.filter((card) => card.column === targetColumn);
 
   if (activeCard.column === targetColumn) {
@@ -82,17 +157,19 @@ export function computeBoardCardDropPlacement(input: {
     return {
       column: targetColumn,
       beforeCardId: next ? next.id : null,
+      ...milestoneUpdate,
     };
   }
 
   const overIndex = columnCards.findIndex((card) => card.id === overCard.id);
   if (overIndex === -1) {
-    return { column: targetColumn, beforeCardId: null };
+    return { column: targetColumn, beforeCardId: null, ...milestoneUpdate };
   }
   const next = isBelowOverCenter ? columnCards[overIndex + 1] : columnCards[overIndex];
   return {
     column: targetColumn,
     beforeCardId: next ? next.id : null,
+    ...milestoneUpdate,
   };
 }
 
@@ -107,9 +184,15 @@ export function resolveBoardCardDrop(input: {
   readonly overId: string | null;
   readonly isBelowOverCenter?: boolean;
 }): ProjectBoardPlacement | null {
-  const next = computeBoardCardDropPlacement(input);
-  if (next === null) return null;
+  const computed = computeBoardCardDropPlacement(input);
+  if (computed === null) return null;
   const current = currentCardPlacement(input.committedCards, input.activeCardId);
+  const next: ProjectBoardPlacement =
+    computed.milestoneId !== undefined &&
+    current !== null &&
+    computed.milestoneId === current.milestoneId
+      ? { column: computed.column, beforeCardId: computed.beforeCardId }
+      : computed;
   if (placementsEqual(current, next)) return null;
   return next;
 }

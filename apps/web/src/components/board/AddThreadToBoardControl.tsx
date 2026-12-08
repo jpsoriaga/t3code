@@ -13,7 +13,7 @@ import { BOARD_COLUMN_LABELS } from "./boardColumns";
 import type { BoardAddThreadColumn } from "./boardPreferences";
 import { useAddThreadToBoard } from "./useAddThreadToBoard";
 
-const ADD_THREAD_COLUMNS: ReadonlyArray<BoardAddThreadColumn> = ["todo", "doing"];
+const ADD_THREAD_COLUMNS: ReadonlyArray<BoardAddThreadColumn> = ["todo", "building"];
 
 function AddThreadToBoardSplitButton(props: {
   readonly environmentId: EnvironmentId;

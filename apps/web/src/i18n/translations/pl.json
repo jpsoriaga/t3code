@@ -10041,8 +10041,19 @@
   "a14cd05459c6a7aa": "Ścieżka nawigacji tablicy",
   "92e0c20d16914811": "Etykiety",
   "b05931f157569956": "Dodaj kartę",
+  "2a8fee172a005c19": "Ustawienia tablicy projektu",
+  "221ed268ffc07638": ["Ustawienia tablicy projektu (", ["project"], ")"],
   "14743fafa86e5729": "Wszystkie tablice",
   "5c78ae20b9d5aedf": "Dodaj kartę",
+  "9c84385265a9b95b": [
+    "Prefiks ID karty (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")…"
+  ],
+  "f3ff260a15bce466": "Kamienie milowe…",
   "1d716405b9369793": "Nie udało się załadować tablicy",
   "9bbecec926c3b695": "Ponów",
   "fed71aaee2c0bf20": "Planuj pracę we wszystkich projektach",
@@ -10078,6 +10089,7 @@
   "17749adcfb3f63fc": "Dodaj punkt lub wklej listę kontrolną w Markdown",
   "91e6f9f4975bde0c": "Lista kontrolna",
   "64c09a5c6bbba369": "Brak wątku",
+  "726443d37e78fba3": "Brak kamienia milowego",
   "31a015355ca74dc7": "Wątek niedostępny",
   "f00d7aef855de9f8": [["title"], " (zarchiwizowany)"],
   "e0fee468937fdb90": "Co trzeba zrobić?",
@@ -10088,6 +10100,11 @@
   "c363d5f79223d724": ["Usuń etykietę ", ["label"]],
   "ca1a08cd631d9a05": "Maksymalnie 5 etykiet",
   "2f7527171e1178c5": "Dodaj etykietę i naciśnij Enter",
+  "5eb143fcfce2f9c5": "Kamień milowy",
+  "58d515d869f49a2d": ["Usuń blokadę ", ["label"]],
+  "f3a47f83516118ad": "Zablokowane przez",
+  "f48c16d31ac5c746": "Maksymalnie 20 blokad",
+  "86f06fddd3c9fcef": "Szukaj kart po ID lub tytule",
   "8b479a8cc85ec5d8": "Szukaj w wątkach",
   "f24aca34d0bbdfb0": [
     "Dodaj kartę do ",
@@ -10115,6 +10132,9 @@
     },
     ", więc ta karta zostanie odłączona."
   ],
+  "d571b96c7464d24e": "Kamień milowy",
+  "5a6f70a62a4cd1c6": "Zablokowane przez",
+  "7e806c9d587458dc": "Brak pasujących kart",
   "fa2b2231479fe84d": "Powiązany wątek",
   "82d19e72f239570e": "Brak pasujących wątków",
   "c8a6233e587d0600": "Skopiowano prompt",
@@ -10124,6 +10144,9 @@
   "6b0458faf9a0a39a": "Działa",
   "281abb40310e90ac": "Oczekuje na dane",
   "7486307de17363eb": "Błąd",
+  "7c8ec03b08eeb8d8": ["Zablokowane przez ", ["ref"], " (", ["column"], ") +", ["count"]],
+  "4ae2b116d49ff5da": ["Zablokowane przez ", ["ref"], " (", ["column"], ")"],
+  "9271f6464e102e5a": "Uruchom wątek",
   "83d6fe90e4598809": ["Akcje karty dla ", ["title"]],
   "81a8067b4922e7f8": "Akcje karty",
   "dd69be55ab88a9c5": ["Przywróć kartę ", ["title"]],
@@ -10131,7 +10154,6 @@
   "3ab9e37b9411f0dc": "Oznacz jako przejrzane",
   "a881f20ee1d07f09": "Oznacz jako gotowe",
   "5f40059a9d7e2d68": "Gotowe",
-  "9271f6464e102e5a": "Uruchom wątek",
   "69cbfb1272fdab0f": "Kopiuj prompt",
   "a8a44fa2fe5e6d52": ["Przenieś kartę ", ["title"]],
   "b7e516bfb83821e4": "Przenieś do",
@@ -10153,6 +10175,35 @@
   ],
   "1d72cc9cf08ab0d4": "Zarchiwizowana",
   "739ddc8af3f10901": "Gotowe do przeglądu",
+  "61952892d83845a5": [
+    "Zablokowane przez ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " +",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "87350ac4eb16c939": [
+    "Zablokowane przez ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "23a8bc6d282c6b72": [
     "zaktualizowano ",
     {
@@ -10164,6 +10215,68 @@
   "9eda62107551fc6d": "Wszystkie projekty",
   "f798950d48d715f9": "Brak kart",
   "aa13605b98ce4582": "Śledź oczekujące zadania dla tego projektu.",
+  "95257ea174ab7249": "Nie udało się zaktualizować prefiksu karty",
+  "8395faeb35530efc": "Nie udało się zaktualizować prefiksu karty.",
+  "bd770f371e0312ad": "np. T3",
+  "6b428248abe7ecaf": "Nie udało się utworzyć kamienia milowego",
+  "9c96714aa6190056": "Nie udało się utworzyć kamienia milowego.",
+  "078dadfca7ec4ab1": "Nie udało się zmienić nazwy kamienia milowego",
+  "e6a156a1a3a35672": "Nie udało się zmienić nazwy kamienia milowego.",
+  "6a88ad59b09e2282": "Nie udało się zmienić kolejności kamienia milowego",
+  "6fcdd5819e7ed4b4": "Nie udało się zmienić kolejności kamienia milowego.",
+  "7eb33aa20a6aa2ae": "Nie udało się usunąć kamienia milowego",
+  "0c13bfed24df4131": "Nie udało się usunąć kamienia milowego.",
+  "9913d1f54071e9fa": "Nazwa nowego kamienia milowego (np. v1.2)",
+  "fd4ef09e33ceefd9": "Nazwa nowego kamienia milowego",
+  "424fd5f2d8c57264": "Zmień nazwę kamienia milowego",
+  "a9fe481326dfb9af": "Zapisz nazwę kamienia milowego",
+  "6e981fbe3388f56a": "Anuluj zmianę nazwy",
+  "77ed3a8ee4c895f3": ["Przenieś ", ["name"], " wyżej"],
+  "d01cbbcbbb3545c6": "Przenieś w górę",
+  "efea9381e4240de0": ["Przenieś ", ["name"], " niżej"],
+  "020d18c320e5dd3f": "Przenieś w dół",
+  "12ba7656499a5d7b": ["Zmień nazwę ", ["name"]],
+  "d810ec7c6078968a": ["Usuń ", ["name"]],
+  "dda0b75fc5854fda": "Usuń",
+  "b1fbff95c333762a": "Prefiks ID karty",
+  "89cd76d461a466e2": [
+    "Nowe karty w ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " będą używać tego prefiksu. Istniejące ID kart nie zmienią się."
+  ],
+  "b6b7dc07056e0028": "Prefiks",
+  "d43317a5e0a95319": "Użyj od 1 do 6 liter lub cyfr (A–Z, 0–9).",
+  "b8919280f2d572cd": [
+    "Kamienie milowe (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "2c5c798252f91fdc": "Dodaj",
+  "e8c06edfe336a233": "Brak kamieni milowych. Utwórz jeden, aby grupować karty w Do zrobienia.",
+  "fb4516dffeebe159": "Gotowe",
+  "fcf22ec6663431ee": "Usunąć kamień milowy?",
+  "4ea93ad68c89acb4": [
+    "Karty w ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " zostaną przeniesione do „Brak kamienia milowego”."
+  ],
+  "56a9a2b6800dc38a": [
+    ["cardRef"],
+    " jest zablokowana przez ",
+    ["blockerRef"],
+    " (",
+    ["column"],
+    ")"
+  ],
   "46a23a5e6669798b": "Nie udało się zaktualizować karty",
   "f6ce90371707494d": "Nie udało się zaktualizować karty.",
   "f0c853960ababaca": "Nie udało się zaktualizować listy kontrolnej",
@@ -10207,6 +10320,8 @@
   "7b6fa2d25194b43a": ["lista ", ["done"], "/", ["total"]],
   "918750c730b4cb95": ["wątek: ", ["title"], " · ", ["status"]],
   "9e259392c649c774": ["wątek: ", ["title"]],
+  "36fc753aee7e9826": ["kamień milowy: ", ["name"]],
+  "6c91d0c4e5076c4f": ["zablokowane przez ", ["refs"]],
   "c16428509d6110d8": "Szukaj kart",
   "7396d44bd1e6a2d7": "Wyczyść wyszukiwanie",
   "e958b816eb430933": "Dodaj kartę…",
@@ -10225,6 +10340,8 @@
       }
     ]
   ],
+  "1a7756ff0f96c927": "Uruchom wszystkie",
+  "b8c8b7b567306bac": "Uruchom wszystkie (wkrótce)",
   "5ced38e8849eda2d": ["Ukryj zarchiwizowane (", ["count"], ")"],
   "6ddd6cfe9ceba5cc": ["Pokaż zarchiwizowane (", ["count"], ")"],
   "993710fc0662fbaf": "Akcje kolumny Gotowe",
@@ -10249,6 +10366,7 @@
     ]
   ],
   "3fe9728594a7340c": "Wyczyść filtry",
+  "6c0a7356da0477e1": "Upuść karty tutaj",
   "325f8edb75816618": [
     "Ukryj zarchiwizowane (",
     {
@@ -10357,7 +10475,8 @@
     }
   ],
   "99398ee643acc478": "Do zrobienia",
-  "b23ea4176eda616b": "W toku",
+  "d45febdc1c378009": "W trakcie",
+  "57a702bb74ef655d": "Przegląd",
   "7f2fab557c25a6da": "Gotowe",
   "81b8334350831549": "Brak",
   "b7ef9f0200d20db5": "Niski",
@@ -12973,7 +13092,6 @@
   "24cb12984b89efcc": "Urządzenia, które logują się na Twoje konto T3 Connect, czekają, aż ktoś już połączony tutaj je zatwierdzi.",
   "830c0d59f168e295": "Połącz swoje urządzenia w siatkę. Opublikuj to środowisko i podłącz pozostałe, wszystko w jednym miejscu.",
   "caaf2ca5395728f5": "Nie pokazuj tego ponownie",
-  "fb4516dffeebe159": "Gotowe",
   "a4461ecfdea68985": "Żadne inne środowiska nie są jeszcze publikowane na Twoje konto. Opublikuj jedno z innego urządzenia, a pojawi się tutaj.",
   "1a8f76b3aee18b3c": "Sprawdzanie bieżącej instalacji",
   "eff1b91c43c2b398": "Oczekiwanie na instalator",
@@ -18679,7 +18797,6 @@
   "0b433751692060bb": "Połącz się ze środowiskiem przed usunięciem tego profilu.",
   "57b2f819950c1dde": "Nie udało się usunąć danych profilu. Spróbuj ponownie.",
   "92644435a810d293": "Profile rozdzielają pliki cookie i loginy. Dane incognito są czyszczone po zamknięciu aplikacji.",
-  "12ba7656499a5d7b": ["Zmień nazwę ", ["name"]],
   "45c58c290029a7fc": "Domyślny",
   "dffcdfb797dc8a95": ["Opcje ", ["name"]],
   "0a50dcfccedd6ac3": "Połącz się ze środowiskiem, aby wyczyścić dane profilu",
@@ -19114,8 +19231,6 @@
   "ad4c0dc7cb149010": "Uruchom ponownie i wyłącz",
   "6cf55bab5d92fa90": "Uruchom ponownie i włącz",
   "cf6dd5eb5d624b4b": "Mikrofony, preferowane najpierw",
-  "77ed3a8ee4c895f3": ["Przenieś ", ["name"], " wyżej"],
-  "efea9381e4240de0": ["Przenieś ", ["name"], " niżej"],
   "83cae9e2273bb008": ["Zapomnij ", ["name"]],
   "e78e2b3c49707388": "Niepołączony",
   "6cb2ba29a0e46a59": "Test mikrofonu nie jest dostępny w tej przeglądarce. Użyj HTTPS lub aplikacji pulpitowej.",
@@ -19293,7 +19408,6 @@
   "b7820a37d8ff1918": "Repozytoria w tym folderze są częścią projektu, gdy tylko się w nim znajdą. Dodaj folder, aby sprowadzić jeden z innego miejsca.",
   "111a44209dc6e701": "Usuń",
   "daafb41c2b3c066f": "W pliku workspace",
-  "2c5c798252f91fdc": "Dodaj",
   "7e4d1ce9725c2327": "Śledź repozytorium lub folder w dowolnym miejscu na komputerze tego projektu.",
   "477d4252dc7c3df4": "Ścieżka folderu",
   "d00aa47a947923ee": "Wczytywanie folderów…",
@@ -22139,7 +22253,6 @@
   "f3df412f1662e110": ["Pobrano ", ["percent"], "%"],
   "635dac88b4f0e978": ["Anuluj pobieranie ", ["name"]],
   "0387aace40c65bee": ["Przestań używać swojego pliku ", ["name"], "; plik zostaje na dysku"],
-  "d810ec7c6078968a": ["Usuń ", ["name"]],
   "07eef13e9bd59a25": "Dodaj słowa oddzielone przecinkami",
   "79bd76f73cb78738": ["Dodaj słowo lub frazę do ", ["label"]],
   "77c7740b0f77268b": ["Alias dla ", ["term"]],

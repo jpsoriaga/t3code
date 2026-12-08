@@ -1,16 +1,22 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   applyProjectBoardChecklistEdit,
+  formatProjectBoardCardRef,
+  PROJECT_BOARD_CARD_MAX_BLOCKERS,
   PROJECT_BOARD_CARD_MAX_LABELS,
   PROJECT_BOARD_CARD_NOTES_MAX_LENGTH,
   PROJECT_BOARD_CARD_PROMPT_MAX_LENGTH,
   PROJECT_BOARD_CARD_TITLE_MAX_LENGTH,
   PROJECT_BOARD_LABEL_MAX_LENGTH,
   PROJECT_BOARD_PRIORITIES,
+  projectBoardBlockersCreateCycle,
   type EnvironmentId,
   type ProjectBoardCard,
+  type ProjectBoardCardId,
   type ProjectBoardChecklist,
   type ProjectBoardColumn,
+  type ProjectBoardMilestone,
+  type ProjectBoardMilestoneId,
   type ProjectBoardPriority,
   type ProjectId,
   type ThreadId,
@@ -66,6 +72,15 @@ interface ProjectOption {
   readonly label: string;
 }
 
+interface BlockerCardOption {
+  readonly id: ProjectBoardCardId;
+  readonly ref: string;
+  readonly title: string;
+  readonly label: string;
+}
+
+const NO_MILESTONE_VALUE = "__none__";
+
 export interface ProjectBoardCardDraft {
   readonly title: string;
   readonly notes: string | null;
@@ -73,6 +88,8 @@ export interface ProjectBoardCardDraft {
   readonly threadId: ThreadId | null;
   readonly priority: ProjectBoardPriority;
   readonly labels: ReadonlyArray<string>;
+  readonly milestoneId: ProjectBoardMilestoneId | null;
+  readonly blockedBy: ReadonlyArray<ProjectBoardCardId>;
   /** A new card's checklist; an existing card's checklist saves as it is edited. */
   readonly checklist: ReadonlyArray<{ readonly text: string; readonly done: boolean }>;
   readonly projectId?: ProjectId;
@@ -98,6 +115,8 @@ export function ProjectBoardCardDialog(props: {
   readonly card: ProjectBoardCard | null;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly threadsById: ReadonlyMap<ThreadId, ProjectBoardLinkedThread>;
+  readonly milestonesByProject?: ReadonlyMap<ProjectId, ReadonlyArray<ProjectBoardMilestone>>;
+  readonly projectCards?: ReadonlyArray<ProjectBoardCard>;
   readonly projects?: ReadonlyArray<Project>;
   readonly canMoveProject?: boolean;
   readonly showProjectPickerInCreate?: boolean;
@@ -117,6 +136,8 @@ export function ProjectBoardCardDialog(props: {
     card,
     threads,
     threadsById,
+    milestonesByProject,
+    projectCards = [],
     projects = [],
     canMoveProject = false,
     showProjectPickerInCreate = false,
@@ -126,6 +147,7 @@ export function ProjectBoardCardDialog(props: {
   } = props;
 
   const noThreadLabel = gt`No thread`;
+  const noMilestoneLabel = gt`No milestone`;
   const untitledThreadLabel = gt`Untitled thread`;
   const unavailableThreadLabel = gt`Thread unavailable`;
 
@@ -136,6 +158,12 @@ export function ProjectBoardCardDialog(props: {
   const [priority, setPriority] = useState<ProjectBoardPriority>(card?.priority ?? "none");
   const [labels, setLabels] = useState<ReadonlyArray<string>>(card?.labels ?? []);
   const [labelInput, setLabelInput] = useState("");
+  const [milestoneId, setMilestoneId] = useState<ProjectBoardMilestoneId | null>(
+    card?.milestoneId ?? null,
+  );
+  const [blockedBy, setBlockedBy] = useState<ReadonlyArray<ProjectBoardCardId>>(
+    card?.blockedBy ?? [],
+  );
   const [newChecklist, setNewChecklist] = useState<ProjectBoardChecklist>([]);
   const editChecklist = useEditBoardChecklist(environmentId);
   const editedCard = liveCard ?? card;
@@ -203,6 +231,46 @@ export function ProjectBoardCardDialog(props: {
       ? null
       : (threadOptions.find((option) => option.id === selectedThreadId) ?? null);
 
+  const activeProjectId = selectedProjectId ?? card?.projectId ?? defaultProjectId ?? null;
+  const availableMilestones =
+    activeProjectId !== null ? (milestonesByProject?.get(activeProjectId) ?? []) : [];
+  const selectedMilestone =
+    milestoneId !== null
+      ? (availableMilestones.find((milestone) => milestone.id === milestoneId) ?? null)
+      : null;
+
+  const sameProjectCards =
+    mode === "edit" && card !== null
+      ? projectCards.filter((candidate) => candidate.projectId === card.projectId)
+      : [];
+  const sameProjectCardsById = new Map(
+    sameProjectCards.map((candidate) => [candidate.id, candidate] as const),
+  );
+  const blockedBySet = new Set(blockedBy);
+  const atBlockerLimit = blockedBy.length >= PROJECT_BOARD_CARD_MAX_BLOCKERS;
+  const blockerOptions: BlockerCardOption[] =
+    mode === "edit" && card !== null && !projectChanged && !atBlockerLimit
+      ? sameProjectCards
+          .filter(
+            (candidate) =>
+              candidate.id !== card.id &&
+              !blockedBySet.has(candidate.id) &&
+              !projectBoardBlockersCreateCycle(sameProjectCards, card.id, [
+                ...blockedBy,
+                candidate.id,
+              ]),
+          )
+          .map((candidate) => {
+            const ref = formatProjectBoardCardRef(candidate);
+            return {
+              id: candidate.id,
+              ref,
+              title: candidate.title,
+              label: `${ref} · ${candidate.title}`,
+            };
+          })
+      : [];
+
   const trimmedTitle = title.trim();
   const canSubmit =
     trimmedTitle.length > 0 && (!showProjectPicker || selectedProjectId !== null) && !submitting;
@@ -250,6 +318,8 @@ export function ProjectBoardCardDialog(props: {
       threadId: projectChanged ? null : selectedThreadId,
       priority,
       labels: finalLabels,
+      milestoneId: projectChanged ? null : milestoneId,
+      blockedBy: projectChanged ? [] : blockedBy,
       checklist: newChecklist.map((item) => ({ text: item.text, done: item.done })),
       ...(selectedProjectId !== null ? { projectId: selectedProjectId } : {}),
     });
@@ -272,7 +342,17 @@ export function ProjectBoardCardDialog(props: {
                   Add card to <Var>{m(BOARD_COLUMN_LABELS[column])}</Var>
                 </T>
               ) : (
-                <T>Edit card</T>
+                <span className="inline-flex items-center gap-2">
+                  <T>Edit card</T>
+                  {card !== null ? (
+                    <span
+                      data-testid="project-board-card-dialog-ref"
+                      className="font-mono text-xs font-normal text-muted-foreground"
+                    >
+                      {formatProjectBoardCardRef(card)}
+                    </span>
+                  ) : null}
+                </span>
               )}
             </DialogTitle>
           </DialogHeader>
@@ -479,6 +559,7 @@ export function ProjectBoardCardDialog(props: {
                         setSelectedProjectId(next.id);
                         if (mode === "create") {
                           setSelectedThreadId(null);
+                          setMilestoneId(null);
                         }
                       }
                     }}
@@ -510,6 +591,125 @@ export function ProjectBoardCardDialog(props: {
                       </T>
                     </p>
                   ) : null}
+                </div>
+              ) : null}
+
+              {!projectChanged ? (
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="project-board-card-milestone"
+                    className="text-xs font-medium text-foreground"
+                  >
+                    <T>Milestone</T>
+                  </label>
+                  <Select
+                    value={milestoneId ?? NO_MILESTONE_VALUE}
+                    onValueChange={(next) => {
+                      if (next === null || next === NO_MILESTONE_VALUE) {
+                        setMilestoneId(null);
+                      } else {
+                        setMilestoneId(next as ProjectBoardMilestoneId);
+                      }
+                    }}
+                    disabled={submitting}
+                  >
+                    <SelectTrigger
+                      id="project-board-card-milestone"
+                      aria-label={gt`Milestone`}
+                      data-testid="project-board-card-milestone-select"
+                    >
+                      <SelectValue>
+                        {selectedMilestone !== null ? selectedMilestone.name : noMilestoneLabel}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup>
+                      <SelectItem value={NO_MILESTONE_VALUE}>{noMilestoneLabel}</SelectItem>
+                      {availableMilestones.map((milestone) => (
+                        <SelectItem key={milestone.id} value={milestone.id}>
+                          {milestone.name}
+                        </SelectItem>
+                      ))}
+                    </SelectPopup>
+                  </Select>
+                </div>
+              ) : null}
+
+              {mode === "edit" && card !== null && !projectChanged ? (
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="project-board-card-blockers"
+                    className="text-xs font-medium text-foreground"
+                  >
+                    <T>Blocked by</T>
+                  </label>
+                  {blockedBy.length > 0 ? (
+                    <div
+                      className="flex flex-wrap gap-1.5"
+                      data-testid="project-board-blocker-chips"
+                    >
+                      {blockedBy.map((blockerId) => {
+                        const blocker = sameProjectCardsById.get(blockerId);
+                        const label =
+                          blocker !== undefined
+                            ? `${formatProjectBoardCardRef(blocker)} · ${blocker.title}`
+                            : blockerId;
+                        return (
+                          <span
+                            key={blockerId}
+                            className="inline-flex max-w-full items-center gap-1 rounded-md border border-border/70 bg-muted/40 px-2 py-0.5 text-xs text-foreground"
+                          >
+                            <span className="truncate">{label}</span>
+                            <button
+                              type="button"
+                              disabled={submitting}
+                              aria-label={gt`Remove blocker ${{ label }}`}
+                              onClick={() =>
+                                setBlockedBy(blockedBy.filter((id) => id !== blockerId))
+                              }
+                              className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full opacity-70 hover:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+                            >
+                              <XIcon aria-hidden className="size-3" />
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                  <Combobox
+                    items={blockerOptions}
+                    value={null as BlockerCardOption | null}
+                    itemToStringLabel={(option) => option.label}
+                    isItemEqualToValue={(a, b) => a.id === b.id}
+                    onValueChange={(next) => {
+                      if (next !== null && !blockedBySet.has(next.id)) {
+                        setBlockedBy([...blockedBy, next.id]);
+                      }
+                    }}
+                    disabled={submitting || atBlockerLimit}
+                  >
+                    <ComboboxInput
+                      id="project-board-card-blockers"
+                      aria-label={gt`Blocked by`}
+                      placeholder={
+                        atBlockerLimit ? gt`Maximum 20 blockers` : gt`Search cards by ID or title`
+                      }
+                    />
+                    <ComboboxPopup>
+                      <ComboboxEmpty>
+                        <T>No matching cards</T>
+                      </ComboboxEmpty>
+                      <ComboboxList scrollAreaClassName="max-h-56">
+                        {(option: BlockerCardOption) => (
+                          <ComboboxItem key={option.id} value={option}>
+                            <span className="font-mono text-xs text-muted-foreground">
+                              {option.ref}
+                            </span>
+                            <span className="truncate">{option.title}</span>
+                          </ComboboxItem>
+                        )}
+                      </ComboboxList>
+                    </ComboboxPopup>
+                  </Combobox>
                 </div>
               ) : null}
 

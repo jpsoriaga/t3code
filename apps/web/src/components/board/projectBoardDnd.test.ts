@@ -1,6 +1,8 @@
+import type { ClientRect, DroppableContainer } from "@dnd-kit/core";
 import { applyProjectBoardMoves } from "@t3tools/client-runtime/state/project-board";
 import {
   ProjectBoardCardId,
+  ProjectBoardMilestoneId,
   ProjectId,
   type ProjectBoardCard,
   type ProjectBoardColumn,
@@ -8,7 +10,9 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  boardCollisionDetection,
   boardColumnDroppableId,
+  boardMilestoneDroppableId,
   computeBoardCardDropPlacement,
   resolveBoardCardDrop,
   resolveSameProjectBeforeCardId,
@@ -26,6 +30,8 @@ function makeCard(
   return {
     id: id(cardId),
     projectId,
+    refPrefix: "T3",
+    refNumber: 1,
     column,
     position: 0,
     title: cardId,
@@ -37,6 +43,8 @@ function makeCard(
     priority: "none",
     labels: [],
     checklist: [],
+    milestoneId: null,
+    blockedBy: [],
     doneAt: null,
     archivedAt: null,
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -48,8 +56,8 @@ const BOARD: ReadonlyArray<ProjectBoardCard> = [
   makeCard("a", "todo"),
   makeCard("b", "todo"),
   makeCard("c", "todo"),
-  makeCard("d", "doing"),
-  makeCard("e", "doing"),
+  makeCard("d", "building"),
+  makeCard("e", "building"),
 ];
 
 describe("projectBoardDnd", () => {
@@ -120,7 +128,7 @@ describe("projectBoardDnd", () => {
         overId: id("d"),
         isBelowOverCenter: false,
       }),
-    ).toEqual({ column: "doing", beforeCardId: id("d") });
+    ).toEqual({ column: "building", beforeCardId: id("d") });
 
     expect(
       resolveBoardCardDrop({
@@ -130,7 +138,7 @@ describe("projectBoardDnd", () => {
         overId: id("d"),
         isBelowOverCenter: true,
       }),
-    ).toEqual({ column: "doing", beforeCardId: id("e") });
+    ).toEqual({ column: "building", beforeCardId: id("e") });
 
     expect(
       resolveBoardCardDrop({
@@ -140,7 +148,7 @@ describe("projectBoardDnd", () => {
         overId: id("e"),
         isBelowOverCenter: true,
       }),
-    ).toEqual({ column: "doing", beforeCardId: null });
+    ).toEqual({ column: "building", beforeCardId: null });
 
     expect(
       resolveBoardCardDrop({
@@ -159,7 +167,7 @@ describe("projectBoardDnd", () => {
       overId: id("d"),
       isBelowOverCenter: false,
     });
-    expect(preview).toEqual({ column: "doing", beforeCardId: id("d") });
+    expect(preview).toEqual({ column: "building", beforeCardId: id("d") });
 
     const displayCards = applyProjectBoardMoves(BOARD, [
       {
@@ -177,7 +185,7 @@ describe("projectBoardDnd", () => {
         activeCardId: id("a"),
         overId: id("a"),
       }),
-    ).toEqual({ column: "doing", beforeCardId: id("d") });
+    ).toEqual({ column: "building", beforeCardId: id("d") });
 
     expect(
       resolveBoardCardDrop({
@@ -186,17 +194,17 @@ describe("projectBoardDnd", () => {
         activeCardId: id("a"),
         overId: id("e"),
       }),
-    ).toEqual({ column: "doing", beforeCardId: null });
+    ).toEqual({ column: "building", beforeCardId: null });
   });
 
   it("resolves same-project beforeCardId in a mixed-project column", () => {
     const mixed: ReadonlyArray<ProjectBoardCard> = [
       makeCard("a0", "todo", PROJECT_ID),
-      makeCard("b1", "doing", OTHER_PROJECT_ID),
-      makeCard("a1", "doing", PROJECT_ID),
-      makeCard("b2", "doing", OTHER_PROJECT_ID),
-      makeCard("a2", "doing", PROJECT_ID),
-      makeCard("b3", "doing", OTHER_PROJECT_ID),
+      makeCard("b1", "building", OTHER_PROJECT_ID),
+      makeCard("a1", "building", PROJECT_ID),
+      makeCard("b2", "building", OTHER_PROJECT_ID),
+      makeCard("a2", "building", PROJECT_ID),
+      makeCard("b3", "building", OTHER_PROJECT_ID),
     ];
 
     expect(
@@ -204,7 +212,7 @@ describe("projectBoardDnd", () => {
         displayCards: mixed,
         activeCardId: id("a0"),
         projectId: PROJECT_ID,
-        placement: { column: "doing", beforeCardId: id("b1") },
+        placement: { column: "building", beforeCardId: id("b1") },
       }),
     ).toBe(id("a1"));
 
@@ -213,7 +221,7 @@ describe("projectBoardDnd", () => {
         displayCards: mixed,
         activeCardId: id("a0"),
         projectId: PROJECT_ID,
-        placement: { column: "doing", beforeCardId: id("b2") },
+        placement: { column: "building", beforeCardId: id("b2") },
       }),
     ).toBe(id("a2"));
 
@@ -222,7 +230,7 @@ describe("projectBoardDnd", () => {
         displayCards: mixed,
         activeCardId: id("a0"),
         projectId: PROJECT_ID,
-        placement: { column: "doing", beforeCardId: id("b3") },
+        placement: { column: "building", beforeCardId: id("b3") },
       }),
     ).toBeNull();
 
@@ -231,8 +239,112 @@ describe("projectBoardDnd", () => {
         displayCards: mixed,
         activeCardId: id("a0"),
         projectId: PROJECT_ID,
-        placement: { column: "doing", beforeCardId: null },
+        placement: { column: "building", beforeCardId: null },
       }),
     ).toBeNull();
+  });
+
+  it("prefers empty milestone droppables over the column and ignores the dragged card itself", () => {
+    const milestoneId = ProjectBoardMilestoneId.make("m-empty");
+    const makeRect = (top: number, bottom: number): ClientRect => ({
+      top,
+      bottom,
+      left: 0,
+      right: 300,
+      width: 300,
+      height: bottom - top,
+    });
+    const makeContainer = (droppableId: string): DroppableContainer =>
+      ({ id: droppableId }) as unknown as DroppableContainer;
+
+    const droppableRects = new Map<string, ClientRect>([
+      [boardColumnDroppableId("todo"), makeRect(0, 600)],
+      [boardMilestoneDroppableId(milestoneId), makeRect(100, 180)],
+      [id("a"), makeRect(120, 170)],
+      [id("b"), makeRect(220, 300)],
+    ]);
+    const droppableContainers = [...droppableRects.keys()].map(makeContainer);
+    const active = { id: id("a") } as unknown as Parameters<
+      typeof boardCollisionDetection
+    >[0]["active"];
+    const collisionRect = makeRect(120, 170);
+
+    // Pointer inside empty milestone group (even if active card preview is there) picks the milestone group.
+    const overEmptyMilestone = boardCollisionDetection({
+      active,
+      collisionRect,
+      droppableRects,
+      droppableContainers,
+      pointerCoordinates: { x: 150, y: 140 },
+    });
+    expect(overEmptyMilestone[0]?.id).toBe(boardMilestoneDroppableId(milestoneId));
+
+    // Pointer inside another card prefers that card over the column.
+    const overOtherCard = boardCollisionDetection({
+      active,
+      collisionRect,
+      droppableRects,
+      droppableContainers,
+      pointerCoordinates: { x: 150, y: 250 },
+    });
+    expect(overOtherCard[0]?.id).toBe(id("b"));
+
+    // Keyboard drag (no pointerCoordinates) falls back to closestCorners.
+    const keyboardCollisions = boardCollisionDetection({
+      active,
+      collisionRect: makeRect(220, 300),
+      droppableRects,
+      droppableContainers,
+      pointerCoordinates: null,
+    });
+    expect(keyboardCollisions.length).toBeGreaterThan(0);
+  });
+
+  it("resolves dropping a card into an empty milestone group (and after dragPreview moved it there)", () => {
+    const m1 = ProjectBoardMilestoneId.make("m-1");
+    const m2 = ProjectBoardMilestoneId.make("m-2");
+    const committed: ReadonlyArray<ProjectBoardCard> = [
+      { ...makeCard("a", "todo"), milestoneId: m1 },
+      { ...makeCard("b", "todo"), milestoneId: m1 },
+    ];
+
+    // Direct drop onto empty milestone group m2
+    expect(
+      resolveBoardCardDrop({
+        committedCards: committed,
+        displayCards: committed,
+        activeCardId: id("a"),
+        overId: boardMilestoneDroppableId(m2),
+      }),
+    ).toEqual({ column: "todo", beforeCardId: null, milestoneId: m2 });
+
+    // Even if dragPreview already moved card a into m2 and overId lands on a itself
+    const previewed = applyProjectBoardMoves(committed, [
+      {
+        cardId: id("a"),
+        projectId: PROJECT_ID,
+        column: "todo",
+        beforeCardId: null,
+        milestoneId: m2,
+      },
+    ]);
+    expect(
+      resolveBoardCardDrop({
+        committedCards: committed,
+        displayCards: previewed,
+        activeCardId: id("a"),
+        overId: id("a"),
+      }),
+    ).toEqual({ column: "todo", beforeCardId: null, milestoneId: m2 });
+
+    // Drop into "No milestone" clears milestoneId to null
+    expect(
+      resolveBoardCardDrop({
+        committedCards: committed,
+        displayCards: committed,
+        activeCardId: id("a"),
+        overId: boardMilestoneDroppableId(null),
+      }),
+    ).toEqual({ column: "todo", beforeCardId: null, milestoneId: null });
   });
 });

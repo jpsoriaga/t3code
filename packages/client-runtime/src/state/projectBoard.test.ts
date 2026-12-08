@@ -1,11 +1,16 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
+  defaultProjectBoardCardPrefix,
   EnvironmentId,
+  formatProjectBoardCardRef,
+  openProjectBoardBlockers,
+  projectBoardBlockersCreateCycle,
   ProjectBoardCardId,
   ProjectBoardCardNotFoundError,
   ProjectBoardChecklistItemId,
   ProjectBoardInvalidMoveError,
+  ProjectBoardMilestoneId,
   ProjectBoardProjectNotFoundError,
   ProjectBoardThreadNotInProjectError,
   ProjectId,
@@ -13,6 +18,7 @@ import {
   type AuthSessionState,
   type ProjectBoardCard,
   type ProjectBoardColumn,
+  type ProjectBoardMilestone,
   WS_METHODS,
 } from "@t3tools/contracts";
 import { vi } from "vite-plus/test";
@@ -63,6 +69,8 @@ const card = (id: string, column: ProjectBoardColumn, updatedAt = "2026-01-01T00
   ({
     id: ProjectBoardCardId.make(id),
     projectId: PROJECT_ID,
+    refPrefix: "T3",
+    refNumber: 1,
     column,
     position: 0,
     title: id,
@@ -74,13 +82,15 @@ const card = (id: string, column: ProjectBoardColumn, updatedAt = "2026-01-01T00
     priority: "none",
     labels: [],
     checklist: [],
+    milestoneId: null,
+    blockedBy: [],
     doneAt: null,
     archivedAt: null,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt,
   }) as ProjectBoardCard;
 
-const BOARD = [card("a", "todo"), card("b", "todo"), card("c", "doing"), card("d", "done")];
+const BOARD = [card("a", "todo"), card("b", "todo"), card("c", "building"), card("d", "done")];
 const layout = (cards: ReadonlyArray<ProjectBoardCard>) =>
   cards.map((item) => `${item.column}:${item.id}`);
 const id = ProjectBoardCardId.make;
@@ -91,29 +101,37 @@ describe("placeProjectBoardCard", () => {
       layout(
         placeProjectBoardCard(BOARD, { cardId: id("d"), column: "todo", beforeCardId: id("b") }),
       ),
-    ).toEqual(["todo:a", "todo:d", "todo:b", "doing:c"]);
+    ).toEqual(["todo:a", "todo:d", "todo:b", "building:c"]);
     expect(
       layout(placeProjectBoardCard(BOARD, { cardId: id("a"), column: "todo", beforeCardId: null })),
-    ).toEqual(["todo:b", "todo:a", "doing:c", "done:d"]);
+    ).toEqual(["todo:b", "todo:a", "building:c", "done:d"]);
     expect(
       layout(
-        placeProjectBoardCard(BOARD, { cardId: id("a"), column: "doing", beforeCardId: null }),
+        placeProjectBoardCard(BOARD, { cardId: id("a"), column: "building", beforeCardId: null }),
       ),
-    ).toEqual(["todo:b", "doing:c", "doing:a", "done:d"]);
-    const noDoing = BOARD.filter((item) => item.column !== "doing");
+    ).toEqual(["todo:b", "building:c", "building:a", "done:d"]);
+    const noBuilding = BOARD.filter((item) => item.column !== "building");
     expect(
       layout(
-        placeProjectBoardCard(noDoing, { cardId: id("d"), column: "doing", beforeCardId: null }),
+        placeProjectBoardCard(noBuilding, {
+          cardId: id("d"),
+          column: "building",
+          beforeCardId: null,
+        }),
       ),
-    ).toEqual(["todo:a", "todo:b", "doing:d"]);
+    ).toEqual(["todo:a", "todo:b", "building:d"]);
   });
 
   it("falls back to the column's end for an anchor elsewhere, and ignores unknown cards", () => {
     expect(
       layout(
-        placeProjectBoardCard(BOARD, { cardId: id("a"), column: "doing", beforeCardId: id("d") }),
+        placeProjectBoardCard(BOARD, {
+          cardId: id("a"),
+          column: "building",
+          beforeCardId: id("d"),
+        }),
       ),
-    ).toEqual(["todo:b", "doing:c", "doing:a", "done:d"]);
+    ).toEqual(["todo:b", "building:c", "building:a", "done:d"]);
     expect(
       placeProjectBoardCard(BOARD, { cardId: id("x"), column: "done", beforeCardId: null }),
     ).toBe(BOARD);
@@ -159,7 +177,7 @@ const makeHarness = Effect.fn("TestProjectBoard.makeHarness")(function* () {
     otherCards: [] as ReadonlyArray<ProjectBoardCard>,
     allCards: BOARD as ReadonlyArray<ProjectBoardCard>,
     openCountCalls: 0,
-    move: Effect.succeed(card("a", "doing", "2026-01-02T00:00:00.000Z")) as Effect.Effect<
+    move: Effect.succeed(card("a", "building", "2026-01-02T00:00:00.000Z")) as Effect.Effect<
       ProjectBoardCard,
       ProjectBoardInvalidMoveError
     >,
@@ -193,7 +211,7 @@ const makeHarness = Effect.fn("TestProjectBoard.makeHarness")(function* () {
             Effect.sync(() => {
               server.openCountCalls += 1;
               const open = server.cards.filter(
-                (item) => item.column === "todo" || item.column === "doing",
+                (item) => item.column === "todo" || item.column === "building",
               ).length;
               return { counts: open > 0 ? [{ projectId: PROJECT_ID, count: open }] : [] };
             }),
@@ -276,7 +294,7 @@ const makeHarness = Effect.fn("TestProjectBoard.makeHarness")(function* () {
     atoms.moveCard
       .run(registry, {
         environmentId: ENVIRONMENT_ID,
-        input: { projectId: PROJECT_ID, cardId: id("a"), column: "doing", beforeCardId },
+        input: { projectId: PROJECT_ID, cardId: id("a"), column: "building", beforeCardId },
       })
       .pipe(Effect.exit, Effect.forkChild({ startImmediately: true }));
   const shownAfterProjectMoves = () =>
@@ -358,15 +376,15 @@ const makeHarness = Effect.fn("TestProjectBoard.makeHarness")(function* () {
 const THREAD_ID = ThreadId.make("thread-1");
 
 describe("linkStartedThread", () => {
-  it.effect("shows the card at the bottom of Doing before the reply", () =>
+  it.effect("shows the card at the bottom of Building before the reply", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness();
       const reply = yield* Deferred.make<void>();
       h.server.linkStartedThread = Deferred.await(reply).pipe(
-        Effect.as({ ...card("a", "doing", "2026-01-02T00:00:00.000Z"), threadId: THREAD_ID }),
+        Effect.as({ ...card("a", "building", "2026-01-02T00:00:00.000Z"), threadId: THREAD_ID }),
       );
       const fiber = yield* h.linkStartedThread();
-      expect(h.shown()).toEqual(["todo:b", "doing:c", "doing:a", "done:d"]);
+      expect(h.shown()).toEqual(["todo:b", "building:c", "building:a", "done:d"]);
 
       yield* Deferred.succeed(reply, undefined);
       expect(Exit.isSuccess(yield* Fiber.join(fiber))).toBe(true);
@@ -388,7 +406,7 @@ describe("linkStartedThread", () => {
         ),
       );
       const fiber = yield* h.linkStartedThread();
-      expect(h.shown()).toEqual(["todo:b", "doing:c", "doing:a", "done:d"]);
+      expect(h.shown()).toEqual(["todo:b", "building:c", "building:a", "done:d"]);
 
       yield* Deferred.succeed(reply, undefined);
       expect(Exit.isFailure(yield* Fiber.join(fiber))).toBe(true);
@@ -591,19 +609,66 @@ describe("projectBoardNotesPreview", () => {
 
 describe("projectBoardCardMatchesSearch", () => {
   const sample = {
+    refPrefix: "T3",
+    refNumber: 12,
     title: "Fix OAuth callback",
     notes: "Check **token refresh** flow",
     labels: ["Backend", "Auth"],
     checklist: [{ id: ProjectBoardChecklistItemId.make("c1"), text: "Add PKCE test", done: false }],
   };
 
-  it("matches case-insensitively across title, stripped notes, labels, and checklist", () => {
+  it("matches case-insensitively across card ref, title, stripped notes, labels, and checklist", () => {
     expect(projectBoardCardMatchesSearch(sample, "")).toBe(true);
+    expect(projectBoardCardMatchesSearch(sample, "t3-12")).toBe(true);
+    expect(projectBoardCardMatchesSearch(sample, "T3-1")).toBe(true);
     expect(projectBoardCardMatchesSearch(sample, "oauth")).toBe(true);
     expect(projectBoardCardMatchesSearch(sample, "token refresh")).toBe(true);
     expect(projectBoardCardMatchesSearch(sample, "auth")).toBe(true);
     expect(projectBoardCardMatchesSearch(sample, "pkce")).toBe(true);
     expect(projectBoardCardMatchesSearch(sample, "nonexistent")).toBe(false);
+  });
+});
+
+describe("card prefix and blocker helpers", () => {
+  it("derives default prefixes from project titles", () => {
+    expect(defaultProjectBoardCardPrefix("t3code")).toBe("T3");
+    expect(defaultProjectBoardCardPrefix("notchy")).toBe("NO");
+    expect(defaultProjectBoardCardPrefix("My Cool App")).toBe("MCA");
+    expect(defaultProjectBoardCardPrefix("my-cool_app.v2/web")).toBe("MCAV");
+    expect(defaultProjectBoardCardPrefix("fooBarBaz")).toBe("FBB");
+    expect(defaultProjectBoardCardPrefix("---")).toBe("PB");
+    expect(defaultProjectBoardCardPrefix("")).toBe("PB");
+    expect(formatProjectBoardCardRef({ refPrefix: "T3", refNumber: 12 })).toBe("T3-12");
+  });
+
+  it("identifies open blockers and detects dependency cycles", () => {
+    const a: ProjectBoardCard = { ...card("a", "todo"), blockedBy: [id("b"), id("c"), id("gone")] };
+    const b: ProjectBoardCard = { ...card("b", "building"), blockedBy: [id("c")] };
+    const c: ProjectBoardCard = {
+      ...card("c", "done"),
+      archivedAt: "2026-01-02T00:00:00.000Z",
+      blockedBy: [],
+    };
+    const byId = new Map([a, b, c].map((item) => [item.id, item]));
+
+    // Done (even archived) and unknown blockers are ignored; Building blocker is open.
+    expect(openProjectBoardBlockers(a, byId).map((item) => item.id)).toEqual([id("b")]);
+
+    // Direct self-loop and transitive cycle detected.
+    expect(projectBoardBlockersCreateCycle([a, b, c], id("a"), [id("a")])).toBe(true);
+    expect(projectBoardBlockersCreateCycle([a, b, c], id("c"), [id("a")])).toBe(true);
+    expect(projectBoardBlockersCreateCycle([a, b, c], id("b"), [id("c")])).toBe(false);
+  });
+
+  it("applies pending milestoneId in optimistic card placement", () => {
+    const m1 = ProjectBoardMilestoneId.make("m-1");
+    const moved = placeProjectBoardCard(BOARD, {
+      cardId: id("a"),
+      column: "todo",
+      beforeCardId: id("b"),
+      milestoneId: m1,
+    });
+    expect(moved.find((c) => c.id === id("a"))?.milestoneId).toBe(m1);
   });
 });
 
@@ -648,11 +713,30 @@ describe("isProjectBoardCardArchived", () => {
 
 describe("formatProjectBoardMarkdown", () => {
   const item = ProjectBoardChecklistItemId.make;
+  const milestoneId = ProjectBoardMilestoneId.make("m-1");
+  const milestone: ProjectBoardMilestone = {
+    id: milestoneId,
+    projectId: PROJECT_ID,
+    name: "v1.2",
+    position: 1024,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+  const blockerCard: ProjectBoardCard = {
+    ...card("c0", "building"),
+    refPrefix: "T3",
+    refNumber: 45,
+    title: "Auth backend",
+  };
   const todoCard: ProjectBoardCard = {
     ...card("c1", "todo"),
+    refPrefix: "T3",
+    refNumber: 12,
     title: "Fix login",
     priority: "high",
     labels: ["bug", "ui"],
+    milestoneId,
+    blockedBy: [blockerCard.id],
     prompt: "Secret agent prompt that must not appear",
     notes: "# Heading\nLine **two**\nLine three\nLine four",
     checklist: [
@@ -663,32 +747,40 @@ describe("formatProjectBoardMarkdown", () => {
   };
   const doneCard: ProjectBoardCard = {
     ...card("c2", "done"),
+    refPrefix: "T3",
+    refNumber: 2,
     title: "Ship v1",
   };
   const otherCard: ProjectBoardCard = {
-    ...card("c3", "doing"),
+    ...card("c3", "building"),
     projectId: OTHER_PROJECT_ID,
+    refPrefix: "BE",
+    refNumber: 7,
     title: "Beta task",
   };
 
-  it("formats a single project board with metadata, stripped notes, and empty columns", () => {
+  it("formats a single project board with refs, milestones, blockers, stripped notes, and empty columns", () => {
     const md = formatProjectBoardMarkdown({
-      cards: [todoCard, doneCard],
+      cards: [todoCard, blockerCard, doneCard],
       threadsById: new Map([[THREAD_ID, { title: "Login thread", status: "running" }]]),
+      milestonesById: new Map([[milestoneId, milestone]]),
     });
     expect(md).toBe(
       [
         "## To do",
-        "- [ ] Fix login (high, #bug, #ui, checklist 1/2, thread: Login thread · running)",
+        "- [ ] T3-12 Fix login (high, #bug, #ui, milestone: v1.2, blocked by T3-45, checklist 1/2, thread: Login thread · running)",
         "  Heading",
         "  Line two",
         "  Line three",
         "",
-        "## Doing",
+        "## Building",
+        "- [ ] T3-45 Auth backend",
+        "",
+        "## Review",
         "_No cards_",
         "",
         "## Done",
-        "- [x] Ship v1",
+        "- [x] T3-2 Ship v1",
       ].join("\n"),
     );
     expect(md).not.toContain("Secret agent prompt");
@@ -705,10 +797,10 @@ describe("formatProjectBoardMarkdown", () => {
       ],
     });
     expect(md).toContain(
-      "# Alpha\n\n## To do\n_No cards_\n\n## Doing\n_No cards_\n\n## Done\n- [x] Ship v1",
+      "# Alpha\n\n## To do\n_No cards_\n\n## Building\n_No cards_\n\n## Review\n_No cards_\n\n## Done\n- [x] T3-2 Ship v1",
     );
     expect(md).toContain(
-      "# Beta\n\n## To do\n_No cards_\n\n## Doing\n- [ ] Beta task\n\n## Done\n_No cards_",
+      "# Beta\n\n## To do\n_No cards_\n\n## Building\n- [ ] BE-7 Beta task\n\n## Review\n_No cards_\n\n## Done\n_No cards_",
     );
     expect(md).not.toContain("# Empty");
   });
@@ -770,15 +862,15 @@ describe("moveCard", () => {
       const h = yield* makeHarness();
       const reply = yield* Deferred.make<void>();
       h.server.move = Deferred.await(reply).pipe(
-        Effect.as(card("a", "doing", "2026-01-02T00:00:00.000Z")),
+        Effect.as(card("a", "building", "2026-01-02T00:00:00.000Z")),
       );
       const fiber = yield* h.move();
-      expect(h.shown()).toEqual(["todo:b", "doing:c", "doing:a", "done:d"]);
+      expect(h.shown()).toEqual(["todo:b", "building:c", "building:a", "done:d"]);
 
       h.server.cards = [
         card("b", "todo"),
-        card("c", "doing"),
-        card("a", "doing", "2026-01-02T00:00:00.000Z"),
+        card("c", "building"),
+        card("a", "building", "2026-01-02T00:00:00.000Z"),
         card("d", "done"),
       ];
       yield* Deferred.succeed(reply, undefined);
@@ -787,7 +879,7 @@ describe("moveCard", () => {
       yield* h.readCounts();
       expect(h.server.openCountCalls).toBe(2);
       expect(h.registry.get(h.pending)).toEqual([]);
-      expect(h.shown()).toEqual(["todo:b", "doing:c", "doing:a", "done:d"]);
+      expect(h.shown()).toEqual(["todo:b", "building:c", "building:a", "done:d"]);
     }),
   );
 
@@ -801,7 +893,7 @@ describe("moveCard", () => {
         ),
       );
       const fiber = yield* h.move(id("c"));
-      expect(h.shown()).toEqual(["todo:b", "doing:a", "doing:c", "done:d"]);
+      expect(h.shown()).toEqual(["todo:b", "building:a", "building:c", "done:d"]);
 
       yield* Deferred.succeed(reply, undefined);
       expect(Exit.isFailure(yield* Fiber.join(fiber))).toBe(true);
@@ -824,7 +916,7 @@ describe("moveCardToProject", () => {
         } as ProjectBoardCard;
         h.server.moveToProject = Deferred.await(reply).pipe(Effect.as(moved));
         const fiber = yield* h.moveToProject();
-        expect(h.shownAfterProjectMoves()).toEqual(["todo:b", "doing:c", "done:d"]);
+        expect(h.shownAfterProjectMoves()).toEqual(["todo:b", "building:c", "done:d"]);
 
         h.server.cards = BOARD.slice(1);
         yield* Deferred.succeed(reply, undefined);
@@ -833,7 +925,7 @@ describe("moveCardToProject", () => {
         yield* h.readCounts();
         expect(h.server.openCountCalls).toBe(2);
         expect(h.registry.get(h.pendingProject)).toEqual([]);
-        expect(h.shownAfterProjectMoves()).toEqual(["todo:b", "doing:c", "done:d"]);
+        expect(h.shownAfterProjectMoves()).toEqual(["todo:b", "building:c", "done:d"]);
       }),
   );
 
@@ -847,7 +939,7 @@ describe("moveCardToProject", () => {
         ),
       );
       const fiber = yield* h.moveToProject();
-      expect(h.shownAfterProjectMoves()).toEqual(["todo:b", "doing:c", "done:d"]);
+      expect(h.shownAfterProjectMoves()).toEqual(["todo:b", "building:c", "done:d"]);
 
       yield* Deferred.succeed(reply, undefined);
       expect(Exit.isFailure(yield* Fiber.join(fiber))).toBe(true);
@@ -863,9 +955,9 @@ describe("allCards settling", () => {
       const h = yield* makeHarness();
       const moveReply = yield* Deferred.make<void>();
       const projectMoveReply = yield* Deferred.make<void>();
-      const movedColumn = card("a", "doing", "2026-01-02T00:00:00.000Z");
+      const movedColumn = card("a", "building", "2026-01-02T00:00:00.000Z");
       const movedProject = {
-        ...card("a", "doing", "2026-01-03T00:00:00.000Z"),
+        ...card("a", "building", "2026-01-03T00:00:00.000Z"),
         projectId: OTHER_PROJECT_ID,
       } as ProjectBoardCard;
       h.server.move = Deferred.await(moveReply).pipe(Effect.as(movedColumn));
@@ -877,7 +969,12 @@ describe("allCards settling", () => {
 
       const projectFiber = yield* h.moveToProject();
       // Keep per-project list stale so only allCards settles both moves.
-      h.server.allCards = [card("b", "todo"), card("c", "doing"), movedProject, card("d", "done")];
+      h.server.allCards = [
+        card("b", "todo"),
+        card("c", "building"),
+        movedProject,
+        card("d", "done"),
+      ];
       yield* Deferred.succeed(projectMoveReply, undefined);
       expect(Exit.isSuccess(yield* Fiber.join(projectFiber))).toBe(true);
       yield* h.readAll();
@@ -892,7 +989,7 @@ describe("allCards settling", () => {
       const h = yield* makeHarness();
       const reply = yield* Deferred.make<void>();
       h.server.move = Deferred.await(reply).pipe(
-        Effect.as(card("a", "doing", "2026-01-02T00:00:00.000Z")),
+        Effect.as(card("a", "building", "2026-01-02T00:00:00.000Z")),
       );
       const fiber = yield* h.move();
 
@@ -924,7 +1021,7 @@ describe("allCards settling", () => {
 
         const fiber = yield* h.moveToProject();
         // Card is deleted before allCards refreshes, so allCards no longer contains card "a".
-        h.server.allCards = [card("b", "todo"), card("c", "doing"), card("d", "done")];
+        h.server.allCards = [card("b", "todo"), card("c", "building"), card("d", "done")];
         yield* Deferred.succeed(reply, undefined);
         expect(Exit.isSuccess(yield* Fiber.join(fiber))).toBe(true);
         yield* h.readAll();
@@ -937,7 +1034,7 @@ describe("allCards settling", () => {
             null,
           ),
         );
-        expect(shownAll).toEqual(["todo:b", "doing:c", "done:d"]);
+        expect(shownAll).toEqual(["todo:b", "building:c", "done:d"]);
       }),
   );
 });

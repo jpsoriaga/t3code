@@ -10,16 +10,28 @@ import {
   type ParsedProjectBoardQuickAdd,
 } from "@t3tools/client-runtime/state/project-board";
 import {
+  defaultProjectBoardCardPrefix,
   EnvironmentId,
+  openProjectBoardBlockers,
   ProjectId,
   type ProjectBoardCard,
   type ProjectBoardCardId,
   type ProjectBoardColumn,
+  type ProjectBoardMilestone,
+  type ProjectBoardMilestoneId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { T, useGT, Var } from "gt-react";
-import { CircleAlertIcon, KanbanIcon, PlusIcon, SearchIcon } from "lucide-react";
+import {
+  CircleAlertIcon,
+  FlagIcon,
+  HashIcon,
+  KanbanIcon,
+  MoreHorizontalIcon,
+  PlusIcon,
+  SearchIcon,
+} from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
@@ -37,6 +49,7 @@ import {
   EmptyTitle,
 } from "~/components/ui/empty";
 import { Kbd } from "~/components/ui/kbd";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { toastManager } from "~/components/ui/toast";
@@ -62,6 +75,10 @@ import {
 } from "./boardPreferences";
 import { resolveSameProjectBeforeCardId } from "./projectBoardDnd";
 import {
+  ProjectBoardMilestonesDialog,
+  ProjectBoardPrefixDialog,
+} from "./ProjectBoardSettingsDialogs";
+import {
   BoardCopyMarkdownButton,
   BoardMultiSelectFilter,
   BoardReadyToReviewBadge,
@@ -74,6 +91,7 @@ import {
   ProjectBoardDeleteDialog,
   ProjectBoardSkeleton,
   useArchiveBoardCard,
+  useBlockedMoveFeedback,
   useCopyBoardMarkdown,
   useReviewBoardCard,
   useSaveBoardCard,
@@ -109,6 +127,25 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
   const liveThreadsById = new Map(environmentThreads.map((thread) => [thread.id, thread]));
 
   const query = useEnvironmentQuery(projectBoardEnvironment.allCards({ environmentId, input: {} }));
+  const settingsQuery = useEnvironmentQuery(
+    projectBoardEnvironment.projectSettings({ environmentId, input: {} }),
+  );
+  const settingsByProject = new Map(
+    (settingsQuery.data?.projects ?? []).map((entry) => [entry.projectId, entry] as const),
+  );
+  const milestonesByProject = new Map<ProjectId, ReadonlyArray<ProjectBoardMilestone>>(
+    (settingsQuery.data?.projects ?? []).map((entry) => [entry.projectId, entry.milestones]),
+  );
+  const allMilestones: ProjectBoardMilestone[] = [];
+  for (const project of environmentProjects) {
+    const projectMilestones = milestonesByProject.get(project.id);
+    if (projectMilestones !== undefined) {
+      allMilestones.push(...projectMilestones);
+    }
+  }
+  const milestonesById = new Map<ProjectBoardMilestoneId, ProjectBoardMilestone>(
+    allMilestones.map((milestone) => [milestone.id, milestone]),
+  );
   const pendingMoves = useAtomValue(projectBoardEnvironment.pendingMoves(environmentId));
   const pendingProjectMoves = useAtomValue(
     projectBoardEnvironment.pendingProjectMoves(environmentId),
@@ -129,6 +166,9 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
   );
   const committedCards = applyProjectBoardMoves(afterProjectMoves, pendingMoves).filter((card) =>
     projectsById.has(card.projectId),
+  );
+  const allCardsById = new Map<ProjectBoardCardId, ProjectBoardCard>(
+    committedCards.map((card) => [card.id, card]),
   );
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -212,6 +252,9 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
   const canArchive = useAtomValue(
     projectBoardEnvironment.setArchived.permissionAtom(environmentId),
   );
+  const canManageProjectSettings = useAtomValue(
+    projectBoardEnvironment.setCardPrefix.permissionAtom(environmentId),
+  );
   const canCreateCard = canCreate && environmentProjects.length > 0;
 
   const createCard = useAtomCommand(projectBoardEnvironment.createCard);
@@ -220,9 +263,12 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
   const { setArchived, archiveAllDone } = useArchiveBoardCard(environmentId);
   const moveCard = useAtomCommand(projectBoardEnvironment.moveCard);
   const deleteCard = useAtomCommand(projectBoardEnvironment.deleteCard);
+  const { shakingCardId, notifyBlocked } = useBlockedMoveFeedback();
   const copyBoard = useCopyBoardMarkdown({
     cards: visibleCards,
+    allCardsById,
     threadsById,
+    milestonesById,
     projects: environmentProjects,
   });
   const canStartThread = useAtomValue(
@@ -239,6 +285,15 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
     storedLastProjectId,
     environmentProjects,
   );
+  const activeSettingsProject =
+    defaultCreateProjectId !== null ? (projectsById.get(defaultCreateProjectId) ?? null) : null;
+  const activeSettingsPrefix =
+    activeSettingsProject !== null
+      ? (settingsByProject.get(activeSettingsProject.id)?.cardPrefix ??
+        defaultProjectBoardCardPrefix(activeSettingsProject.title))
+      : "";
+  const activeSettingsMilestones =
+    activeSettingsProject !== null ? (milestonesByProject.get(activeSettingsProject.id) ?? []) : [];
 
   const readyCount = committedCards.reduce(
     (total, card) =>
@@ -259,6 +314,9 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
   const [deletePending, setDeletePending] = useState(false);
   const [archiveAllOpen, setArchiveAllOpen] = useState(false);
   const [archiveAllPending, setArchiveAllPending] = useState(false);
+  const [prefixDialogOpen, setPrefixDialogOpen] = useState(false);
+  const [prefixDialogSession, setPrefixDialogSession] = useState(0);
+  const [milestonesDialogOpen, setMilestonesDialogOpen] = useState(false);
 
   function openCreateDialog(column: ProjectBoardColumn) {
     setDialogSession((count) => count + 1);
@@ -288,7 +346,9 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
       isModelPickerOpen() ||
       dialogState !== null ||
       deletingCard !== null ||
-      archiveAllOpen
+      archiveAllOpen ||
+      prefixDialogOpen ||
+      milestonesDialogOpen
     ) {
       return;
     }
@@ -379,6 +439,7 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
           priority: draft.priority,
           labels: draft.labels,
           checklist: draft.checklist,
+          milestoneId: draft.milestoneId,
         },
       });
       setSubmitting(false);
@@ -403,7 +464,21 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
     card: ProjectBoardCard,
     column: ProjectBoardColumn,
     beforeCardId: ProjectBoardCardId | null = null,
+    milestoneId?: ProjectBoardMilestoneId | null,
   ) {
+    if (column === "building") {
+      const openBlockers = openProjectBoardBlockers(card, allCardsById);
+      if (openBlockers.length > 0) {
+        notifyBlocked(card, openBlockers);
+        return;
+      }
+    }
+    const validMilestoneId =
+      milestoneId === undefined
+        ? undefined
+        : milestoneId === null || milestonesById.get(milestoneId)?.projectId === card.projectId
+          ? milestoneId
+          : undefined;
     const result = await moveCard({
       environmentId,
       input: {
@@ -411,6 +486,7 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
         cardId: card.id,
         column,
         beforeCardId,
+        ...(validMilestoneId !== undefined ? { milestoneId: validMilestoneId } : {}),
       },
     });
     if (result._tag === "Failure") {
@@ -548,6 +624,48 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
                 </span>
               </SharedTooltipTrigger>
             ) : null}
+            {canManageProjectSettings && activeSettingsProject !== null ? (
+              <Menu>
+                <SharedTooltipTrigger
+                  render={
+                    <MenuTrigger
+                      render={
+                        <Button
+                          size="icon-xs"
+                          variant="outline"
+                          aria-label={gt`Project board settings`}
+                          data-testid="project-board-project-menu"
+                        />
+                      }
+                    />
+                  }
+                  label={gt`Project board settings (${{ project: activeSettingsProject.title }})`}
+                >
+                  <MoreHorizontalIcon aria-hidden />
+                </SharedTooltipTrigger>
+                <MenuPopup align="end">
+                  <MenuItem
+                    data-testid="project-board-menu-prefix"
+                    onClick={() => {
+                      setPrefixDialogSession((count) => count + 1);
+                      setPrefixDialogOpen(true);
+                    }}
+                  >
+                    <HashIcon aria-hidden />
+                    <T>
+                      Card ID prefix (<Var>{activeSettingsPrefix}</Var>)…
+                    </T>
+                  </MenuItem>
+                  <MenuItem
+                    data-testid="project-board-menu-milestones"
+                    onClick={() => setMilestonesDialogOpen(true)}
+                  >
+                    <FlagIcon aria-hidden />
+                    <T>Milestones…</T>
+                  </MenuItem>
+                </MenuPopup>
+              </Menu>
+            ) : null}
           </div>
         </WorkspacePageHeader>
 
@@ -634,6 +752,11 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
             <ProjectBoardColumnsView
               environmentId={environmentId}
               committedCards={visibleCards}
+              allCardsById={allCardsById}
+              milestones={allMilestones}
+              milestonesById={milestonesById}
+              shakingCardId={shakingCardId}
+              onBlockedMove={notifyBlocked}
               archivedDoneCount={archivedDoneCount}
               showArchived={showArchived}
               onToggleShowArchived={() => setShowArchived((current) => !current)}
@@ -662,7 +785,7 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
                   projectId: card.projectId,
                   placement,
                 });
-                void handleMoveCard(card, placement.column, beforeCardId);
+                void handleMoveCard(card, placement.column, beforeCardId, placement.milestoneId);
               }}
               onDelete={setDeletingCard}
               onArchive={(card) => void setArchived(card, true)}
@@ -693,6 +816,8 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
           card={dialogState.mode === "edit" ? dialogState.card : null}
           threads={dialogThreads}
           threadsById={threadsById}
+          milestonesByProject={milestonesByProject}
+          projectCards={committedCards}
           projects={environmentProjects}
           canMoveProject={canMoveProject}
           showProjectPickerInCreate
@@ -720,6 +845,29 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
         }}
         onConfirm={() => void handleConfirmArchiveAll()}
       />
+
+      {prefixDialogOpen && activeSettingsProject !== null ? (
+        <ProjectBoardPrefixDialog
+          key={prefixDialogSession}
+          environmentId={environmentId}
+          projectId={activeSettingsProject.id}
+          projectTitle={activeSettingsProject.title}
+          currentPrefix={activeSettingsPrefix}
+          open
+          onOpenChange={setPrefixDialogOpen}
+        />
+      ) : null}
+
+      {activeSettingsProject !== null ? (
+        <ProjectBoardMilestonesDialog
+          environmentId={environmentId}
+          projectId={activeSettingsProject.id}
+          projectTitle={activeSettingsProject.title}
+          milestones={activeSettingsMilestones}
+          open={milestonesDialogOpen}
+          onOpenChange={setMilestonesDialogOpen}
+        />
+      ) : null}
     </SidebarInset>
   );
 }

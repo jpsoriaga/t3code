@@ -61,6 +61,11 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.projectBoardDeleteCard]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectBoardEditChecklist]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectBoardSetArchived]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectBoardSetCardPrefix]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectBoardCreateMilestone]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectBoardRenameMilestone]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectBoardMoveMilestone]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectBoardDeleteMilestone]: AuthOrchestrationOperateScope,
   // Writing a guide runs a model on this environment's providers, which reading one does not.
   [WS_METHODS.pullRequestsGenerateReviewGuide]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsCreateFromThread]: AuthOrchestrationOperateScope,

@@ -240,7 +240,16 @@ import {
   ProjectBoardCreateCardInput,
   ProjectBoardDeleteCardInput,
   ProjectBoardEditChecklistInput,
+  ProjectBoardCreateMilestoneInput,
+  ProjectBoardDeleteMilestoneInput,
+  ProjectBoardListProjectSettingsInput,
+  ProjectBoardMilestone,
+  ProjectBoardMoveMilestoneInput,
+  ProjectBoardProjectSettings,
+  ProjectBoardProjectSettingsList,
+  ProjectBoardRenameMilestoneInput,
   ProjectBoardSetArchivedInput,
+  ProjectBoardSetCardPrefixInput,
   ProjectBoardError,
   ProjectBoardListAllCardsInput,
   ProjectBoardLinkStartedThreadInput,
@@ -768,6 +777,12 @@ export const WS_METHODS = {
   projectBoardDeleteCard: "projectBoard.deleteCard",
   projectBoardEditChecklist: "projectBoard.editChecklist",
   projectBoardSetArchived: "projectBoard.setArchived",
+  projectBoardListProjectSettings: "projectBoard.listProjectSettings",
+  projectBoardSetCardPrefix: "projectBoard.setCardPrefix",
+  projectBoardCreateMilestone: "projectBoard.createMilestone",
+  projectBoardRenameMilestone: "projectBoard.renameMilestone",
+  projectBoardMoveMilestone: "projectBoard.moveMilestone",
+  projectBoardDeleteMilestone: "projectBoard.deleteMilestone",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
@@ -1727,6 +1742,42 @@ const WsProjectBoardEditChecklistRpc = Rpc.make(WS_METHODS.projectBoardEditCheck
 const WsProjectBoardSetArchivedRpc = Rpc.make(WS_METHODS.projectBoardSetArchived, {
   payload: ProjectBoardSetArchivedInput,
   success: ProjectBoardCard,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardListProjectSettingsRpc = Rpc.make(WS_METHODS.projectBoardListProjectSettings, {
+  payload: ProjectBoardListProjectSettingsInput,
+  success: ProjectBoardProjectSettingsList,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardSetCardPrefixRpc = Rpc.make(WS_METHODS.projectBoardSetCardPrefix, {
+  payload: ProjectBoardSetCardPrefixInput,
+  success: ProjectBoardProjectSettings,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardCreateMilestoneRpc = Rpc.make(WS_METHODS.projectBoardCreateMilestone, {
+  payload: ProjectBoardCreateMilestoneInput,
+  success: ProjectBoardMilestone,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardRenameMilestoneRpc = Rpc.make(WS_METHODS.projectBoardRenameMilestone, {
+  payload: ProjectBoardRenameMilestoneInput,
+  success: ProjectBoardMilestone,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardMoveMilestoneRpc = Rpc.make(WS_METHODS.projectBoardMoveMilestone, {
+  payload: ProjectBoardMoveMilestoneInput,
+  success: ProjectBoardMilestone,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardDeleteMilestoneRpc = Rpc.make(WS_METHODS.projectBoardDeleteMilestone, {
+  payload: ProjectBoardDeleteMilestoneInput,
+  success: Schema.Void,
   error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
 });
 
@@ -2725,6 +2776,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectBoardDeleteCardRpc,
   WsProjectBoardEditChecklistRpc,
   WsProjectBoardSetArchivedRpc,
+  WsProjectBoardListProjectSettingsRpc,
+  WsProjectBoardSetCardPrefixRpc,
+  WsProjectBoardCreateMilestoneRpc,
+  WsProjectBoardRenameMilestoneRpc,
+  WsProjectBoardMoveMilestoneRpc,
+  WsProjectBoardDeleteMilestoneRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,

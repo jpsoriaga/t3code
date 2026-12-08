@@ -9164,8 +9164,19 @@
   "a14cd05459c6a7aa": "Fil d’Ariane du tableau",
   "92e0c20d16914811": "Libellés",
   "b05931f157569956": "Ajouter une carte",
+  "2a8fee172a005c19": "Paramètres du tableau du projet",
+  "221ed268ffc07638": ["Paramètres du tableau du projet (", ["project"], ")"],
   "14743fafa86e5729": "Tous les tableaux",
   "5c78ae20b9d5aedf": "Ajouter une carte",
+  "9c84385265a9b95b": [
+    "Préfixe d’ID de carte (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")…"
+  ],
+  "f3ff260a15bce466": "Jalons…",
   "1d716405b9369793": "Impossible de charger le tableau",
   "9bbecec926c3b695": "Réessayer",
   "fed71aaee2c0bf20": "Planifiez le travail sur tous vos projets",
@@ -9201,6 +9212,7 @@
   "17749adcfb3f63fc": "Ajoutez un élément ou collez une checklist Markdown",
   "91e6f9f4975bde0c": "Checklist",
   "64c09a5c6bbba369": "Aucun fil",
+  "726443d37e78fba3": "Aucun jalon",
   "31a015355ca74dc7": "Fil indisponible",
   "f00d7aef855de9f8": [["title"], " (archivé)"],
   "e0fee468937fdb90": "Que faut-il faire ?",
@@ -9211,6 +9223,11 @@
   "c363d5f79223d724": ["Supprimer l’étiquette ", ["label"]],
   "ca1a08cd631d9a05": "5 étiquettes maximum",
   "2f7527171e1178c5": "Ajouter une étiquette et appuyer sur Entrée",
+  "5eb143fcfce2f9c5": "Jalon",
+  "58d515d869f49a2d": ["Retirer le blocage ", ["label"]],
+  "f3a47f83516118ad": "Bloquée par",
+  "f48c16d31ac5c746": "Maximum 20 blocages",
+  "86f06fddd3c9fcef": "Rechercher des cartes par ID ou titre",
   "8b479a8cc85ec5d8": "Rechercher des fils",
   "f24aca34d0bbdfb0": [
     "Ajouter une carte dans ",
@@ -9238,6 +9255,9 @@
     },
     ", cette carte sera donc dissociée."
   ],
+  "d571b96c7464d24e": "Jalon",
+  "5a6f70a62a4cd1c6": "Bloquée par",
+  "7e806c9d587458dc": "Aucune carte correspondante",
   "fa2b2231479fe84d": "Fil lié",
   "82d19e72f239570e": "Aucun fil correspondant",
   "c8a6233e587d0600": "Prompt copié",
@@ -9247,6 +9267,9 @@
   "6b0458faf9a0a39a": "En cours",
   "281abb40310e90ac": "En attente d’entrée",
   "7486307de17363eb": "En erreur",
+  "7c8ec03b08eeb8d8": ["Bloquée par ", ["ref"], " (", ["column"], ") +", ["count"]],
+  "4ae2b116d49ff5da": ["Bloquée par ", ["ref"], " (", ["column"], ")"],
+  "9271f6464e102e5a": "Démarrer un fil",
   "83d6fe90e4598809": ["Actions de carte pour ", ["title"]],
   "81a8067b4922e7f8": "Actions de la carte",
   "dd69be55ab88a9c5": ["Restaurer la carte ", ["title"]],
@@ -9254,7 +9277,6 @@
   "3ab9e37b9411f0dc": "Marquer comme vérifiée",
   "a881f20ee1d07f09": "Marquer comme terminée",
   "5f40059a9d7e2d68": "Terminée",
-  "9271f6464e102e5a": "Démarrer un fil",
   "69cbfb1272fdab0f": "Copier le prompt",
   "a8a44fa2fe5e6d52": ["Déplacer la carte ", ["title"]],
   "b7e516bfb83821e4": "Déplacer vers",
@@ -9276,6 +9298,35 @@
   ],
   "1d72cc9cf08ab0d4": "Archivée",
   "739ddc8af3f10901": "Prête à vérifier",
+  "61952892d83845a5": [
+    "Bloquée par ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " +",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "87350ac4eb16c939": [
+    "Bloquée par ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "23a8bc6d282c6b72": [
     "mise à jour ",
     {
@@ -9287,6 +9338,61 @@
   "9eda62107551fc6d": "Tous les projets",
   "f798950d48d715f9": "Aucune carte pour le moment",
   "aa13605b98ce4582": "Suivez le travail en attente pour ce projet.",
+  "95257ea174ab7249": "Impossible de mettre à jour le préfixe de carte",
+  "8395faeb35530efc": "Échec de la mise à jour du préfixe de carte.",
+  "bd770f371e0312ad": "ex. T3",
+  "6b428248abe7ecaf": "Impossible de créer le jalon",
+  "9c96714aa6190056": "Échec de la création du jalon.",
+  "078dadfca7ec4ab1": "Impossible de renommer le jalon",
+  "e6a156a1a3a35672": "Échec du renommage du jalon.",
+  "6a88ad59b09e2282": "Impossible de réorganiser le jalon",
+  "6fcdd5819e7ed4b4": "Échec de la réorganisation du jalon.",
+  "7eb33aa20a6aa2ae": "Impossible de supprimer le jalon",
+  "0c13bfed24df4131": "Échec de la suppression du jalon.",
+  "9913d1f54071e9fa": "Nom du nouveau jalon (ex. v1.2)",
+  "fd4ef09e33ceefd9": "Nom du nouveau jalon",
+  "424fd5f2d8c57264": "Renommer le jalon",
+  "a9fe481326dfb9af": "Enregistrer le nom du jalon",
+  "6e981fbe3388f56a": "Annuler le renommage",
+  "77ed3a8ee4c895f3": ["Monter ", ["name"]],
+  "d01cbbcbbb3545c6": "Monter",
+  "efea9381e4240de0": ["Descendre ", ["name"]],
+  "020d18c320e5dd3f": "Descendre",
+  "12ba7656499a5d7b": ["Renommer ", ["name"]],
+  "d810ec7c6078968a": ["Supprimer ", ["name"]],
+  "dda0b75fc5854fda": "Supprimer",
+  "b1fbff95c333762a": "Préfixe d’ID de carte",
+  "89cd76d461a466e2": [
+    "Les nouvelles cartes dans ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " utiliseront ce préfixe. Les ID de cartes existantes ne changent pas."
+  ],
+  "b6b7dc07056e0028": "Préfixe",
+  "d43317a5e0a95319": "Utilisez 1 à 6 lettres ou chiffres (A–Z, 0–9).",
+  "b8919280f2d572cd": [
+    "Jalons (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "2c5c798252f91fdc": "Ajouter",
+  "e8c06edfe336a233": "Aucun jalon pour l’instant. Créez-en un pour regrouper les cartes dans À faire.",
+  "fb4516dffeebe159": "Terminé",
+  "fcf22ec6663431ee": "Supprimer le jalon ?",
+  "4ea93ad68c89acb4": [
+    "Les cartes dans ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " seront déplacées vers « Aucun jalon »."
+  ],
+  "56a9a2b6800dc38a": [["cardRef"], " est bloquée par ", ["blockerRef"], " (", ["column"], ")"],
   "46a23a5e6669798b": "Impossible de mettre à jour la carte",
   "f6ce90371707494d": "Échec de la mise à jour de la carte.",
   "f0c853960ababaca": "Impossible de mettre à jour la checklist",
@@ -9326,6 +9432,8 @@
   "7b6fa2d25194b43a": ["liste ", ["done"], "/", ["total"]],
   "918750c730b4cb95": ["fil : ", ["title"], " · ", ["status"]],
   "9e259392c649c774": ["fil : ", ["title"]],
+  "36fc753aee7e9826": ["jalon : ", ["name"]],
+  "6c91d0c4e5076c4f": ["bloquée par ", ["refs"]],
   "c16428509d6110d8": "Rechercher des cartes",
   "7396d44bd1e6a2d7": "Effacer la recherche",
   "e958b816eb430933": "Ajouter une carte…",
@@ -9342,6 +9450,8 @@
       }
     ]
   ],
+  "1a7756ff0f96c927": "Tout démarrer",
+  "b8c8b7b567306bac": "Tout démarrer (bientôt disponible)",
   "5ced38e8849eda2d": ["Masquer les archivées (", ["count"], ")"],
   "6ddd6cfe9ceba5cc": ["Afficher les archivées (", ["count"], ")"],
   "993710fc0662fbaf": "Actions de la colonne Terminé",
@@ -9364,6 +9474,7 @@
     ]
   ],
   "3fe9728594a7340c": "Effacer les filtres",
+  "6c0a7356da0477e1": "Déposer des cartes ici",
   "325f8edb75816618": [
     "Masquer les archivées (",
     {
@@ -9460,7 +9571,8 @@
     }
   ],
   "99398ee643acc478": "À faire",
-  "b23ea4176eda616b": "En cours",
+  "d45febdc1c378009": "En cours",
+  "57a702bb74ef655d": "Revue",
   "7f2fab557c25a6da": "Terminé",
   "81b8334350831549": "Aucune",
   "b7ef9f0200d20db5": "Basse",
@@ -12000,7 +12112,6 @@
   "24cb12984b89efcc": "Les appareils qui se connectent à votre compte T3 Connect attendent qu’un appareil déjà connecté ici les approuve.",
   "830c0d59f168e295": "Reliez vos appareils en réseau. Publiez cet environnement et connectez les autres, au même endroit.",
   "caaf2ca5395728f5": "Ne plus afficher",
-  "fb4516dffeebe159": "Terminé",
   "a4461ecfdea68985": "Aucun autre environnement n’est encore publié sur votre compte. Publiez-en un depuis un autre appareil et il apparaîtra ici.",
   "1a8f76b3aee18b3c": "Vérification de l’installation actuelle",
   "eff1b91c43c2b398": "En attente de l’installateur",
@@ -17344,7 +17455,6 @@
   "0b433751692060bb": "Connectez-vous à un environnement avant de supprimer ce profil.",
   "57b2f819950c1dde": "Impossible de supprimer les données du profil. Réessayez.",
   "92644435a810d293": "Les profils séparent les cookies et les identifiants. Les données de navigation privée sont effacées à la fermeture de l’app.",
-  "12ba7656499a5d7b": ["Renommer ", ["name"]],
   "45c58c290029a7fc": "Par défaut",
   "dffcdfb797dc8a95": ["Options de ", ["name"]],
   "0a50dcfccedd6ac3": "Connectez-vous à un environnement pour effacer les données du profil",
@@ -17773,8 +17883,6 @@
   "ad4c0dc7cb149010": "Redémarrer et désactiver",
   "6cf55bab5d92fa90": "Redémarrer et activer",
   "cf6dd5eb5d624b4b": "Microphones, par ordre de préférence",
-  "77ed3a8ee4c895f3": ["Monter ", ["name"]],
-  "efea9381e4240de0": ["Descendre ", ["name"]],
   "83cae9e2273bb008": ["Oublier ", ["name"]],
   "e78e2b3c49707388": "Non connecté",
   "6cb2ba29a0e46a59": "Le test du microphone n’est pas disponible dans ce navigateur. Utilisez HTTPS ou l’app de bureau.",
@@ -17954,7 +18062,6 @@
   "b7820a37d8ff1918": "Les dépôts situés dans ce dossier font partie du projet dès qu’ils s’y trouvent. Ajoutez un dossier pour en intégrer un situé ailleurs.",
   "111a44209dc6e701": "Supprimer",
   "daafb41c2b3c066f": "Dans le fichier d’espace de travail",
-  "2c5c798252f91fdc": "Ajouter",
   "7e4d1ce9725c2327": "Suivez un dépôt ou un dossier situé n’importe où sur la machine de ce projet.",
   "477d4252dc7c3df4": "Chemin du dossier",
   "d00aa47a947923ee": "Chargement des dossiers…",
@@ -20759,7 +20866,6 @@
     ["name"],
     " ; le fichier reste sur le disque"
   ],
-  "d810ec7c6078968a": ["Supprimer ", ["name"]],
   "07eef13e9bd59a25": "Ajoutez des mots, séparés par des virgules",
   "79bd76f73cb78738": ["Ajouter un mot ou une expression au ", ["label"]],
   "77c7740b0f77268b": ["Alias de ", ["term"]],

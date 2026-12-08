@@ -12,11 +12,12 @@ export function boardAllProjectsLastProjectStorageKey(environmentId: Environment
   return `t3code:board-all-projects-last-project:v1:${environmentId}`;
 }
 
-export const BoardAddThreadColumnSchema = Schema.Literals(["todo", "doing"]);
-export type BoardAddThreadColumn = typeof BoardAddThreadColumnSchema.Type;
+export type BoardAddThreadColumn = "todo" | "building";
+/** "doing" is what builds before the Building column stored for the same choice. */
+export const BoardAddThreadColumnSchema = Schema.Literals(["todo", "building", "doing"]);
 
 export function resolveAddThreadColumn(stored: string | null | undefined): BoardAddThreadColumn {
-  return stored === "doing" ? "doing" : "todo";
+  return stored === "building" || stored === "doing" ? "building" : "todo";
 }
 
 export function resolveAllProjectsDefaultProjectId(
