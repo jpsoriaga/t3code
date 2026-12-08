@@ -1,18 +1,22 @@
 import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type {
+  PendingProjectBoardArchiveEdit,
+  PendingProjectBoardChecklistEdit,
   PendingProjectBoardMove,
   PendingProjectBoardProjectMove,
 } from "@t3tools/client-runtime/state/project-board";
 import {
   EnvironmentId,
   ProjectBoardCardId,
+  ProjectBoardChecklistItemId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
   type OrchestrationV2ThreadShell,
   type ProjectBoardCard,
+  type ProjectBoardChecklist,
   type ProjectBoardColumn,
   type ProjectBoardPriority,
 } from "@t3tools/contracts";
@@ -62,6 +66,12 @@ const mockState = vi.hoisted(() => ({
   pendingProjectMovesAtom: null as unknown as Atom.Atom<
     ReadonlyArray<PendingProjectBoardProjectMove>
   >,
+  pendingChecklistEditsAtom: null as unknown as Atom.Atom<
+    ReadonlyArray<PendingProjectBoardChecklistEdit>
+  >,
+  pendingArchiveEditsAtom: null as unknown as Atom.Atom<
+    ReadonlyArray<PendingProjectBoardArchiveEdit>
+  >,
   providerEntriesAtom: null as unknown as Atom.Writable<
     ReadonlyMap<string, ReadonlyMap<string, SidebarProviderEntry>>
   >,
@@ -72,17 +82,26 @@ const mockState = vi.hoisted(() => ({
     _tag: "Success" as const,
     value: undefined,
   })),
+  editChecklist: vi.fn(async (_args: unknown) => ({ _tag: "Success" as const, value: undefined })),
+  setArchived: vi.fn(async (_args: unknown) => ({ _tag: "Success" as const, value: undefined })),
+  editChecklistToken: null as unknown,
+  setArchivedToken: null as unknown,
   createCardToken: null as unknown,
   updateCardToken: null as unknown,
   moveCardToken: null as unknown,
   moveCardToProjectToken: null as unknown,
 }));
 
-vi.mock("~/state/entities", () => ({
-  useProject: () => DEMO_PROJECTS[0],
-  useProjects: () => DEMO_PROJECTS,
-  useThreadShellsForProjectRefs: () => mockState.liveThreads,
-}));
+vi.mock("~/state/entities", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/state/entities")>();
+  return {
+    ...actual,
+    useProject: () => DEMO_PROJECTS[0],
+    useProjects: () => DEMO_PROJECTS,
+    useThreadShellsForProjectRefs: () => mockState.liveThreads,
+    useServerConfigs: () => [],
+  };
+});
 
 vi.mock("~/components/Sidebar", async () => {
   const { Atom: EffectAtom } = await import("effect/reactivity");
@@ -136,6 +155,10 @@ vi.mock("~/state/projectBoard", async () => {
   const updateCard = { permissionAtom: () => allow };
   const moveCard = { permissionAtom: () => allow };
   const moveCardToProject = { permissionAtom: () => allow };
+  const editChecklist = { permissionAtom: () => allow };
+  const setArchived = { permissionAtom: () => allow };
+  mockState.editChecklistToken = editChecklist;
+  mockState.setArchivedToken = setArchived;
   mockState.createCardToken = createCard;
   mockState.updateCardToken = updateCard;
   mockState.moveCardToken = moveCard;
@@ -145,6 +168,10 @@ vi.mock("~/state/projectBoard", async () => {
       cards: () => ({}),
       pendingMoves: () => mockState.pendingMovesAtom,
       pendingProjectMoves: () => mockState.pendingProjectMovesAtom,
+      pendingChecklistEdits: () => mockState.pendingChecklistEditsAtom,
+      pendingArchiveEdits: () => mockState.pendingArchiveEditsAtom,
+      editChecklist,
+      setArchived,
       createCard,
       updateCard,
       moveCard,
@@ -165,7 +192,11 @@ vi.mock("~/state/use-atom-command", () => ({
           ? mockState.moveCard
           : command === mockState.moveCardToProjectToken
             ? mockState.moveCardToProject
-            : vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
+            : command === mockState.editChecklistToken
+              ? mockState.editChecklist
+              : command === mockState.setArchivedToken
+                ? mockState.setArchived
+                : vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
 }));
 
 vi.mock("~/state/server", async (importOriginal) => {
@@ -183,18 +214,40 @@ vi.mock("~/state/server", async (importOriginal) => {
   };
 });
 
+// Browser tests load no CSS, so an empty checkbox has no size and the locator calls it hidden.
+function clickCheckbox(element: Element) {
+  (element as HTMLElement).click();
+}
+
+function pasteText(element: Element, text: string) {
+  const clipboardData = new DataTransfer();
+  clipboardData.setData("text/plain", text);
+  element.dispatchEvent(
+    new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+  );
+}
+
+interface ProjectBoardChecklistEditForTest {
+  readonly _tag: string;
+  readonly items?: ReadonlyArray<{ readonly text: string; readonly done: boolean }>;
+}
+
 function makeCard(
   id: string,
   title: string,
   column: ProjectBoardColumn,
   position: number,
   options: {
+    readonly notes?: string | null;
     readonly threadId?: ThreadId | null;
     readonly threadLinkedAt?: string | null;
     readonly reviewedAt?: string | null;
     readonly prompt?: string | null;
     readonly priority?: ProjectBoardPriority;
     readonly labels?: ReadonlyArray<string>;
+    readonly checklist?: ProjectBoardChecklist;
+    readonly doneAt?: string | null;
+    readonly archivedAt?: string | null;
   } = {},
 ): ProjectBoardCard {
   return {
@@ -203,13 +256,16 @@ function makeCard(
     column,
     position,
     title,
-    notes: null,
+    notes: options.notes ?? null,
     prompt: options.prompt ?? null,
     threadLinkedAt: options.threadLinkedAt ?? null,
     reviewedAt: options.reviewedAt ?? null,
     threadId: options.threadId ?? null,
     priority: options.priority ?? "none",
     labels: options.labels ?? [],
+    checklist: options.checklist ?? [],
+    doneAt: options.doneAt ?? null,
+    archivedAt: options.archivedAt ?? null,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
   };
@@ -268,18 +324,26 @@ function setup(
   options: {
     readonly pendingMoves?: ReadonlyArray<PendingProjectBoardMove>;
     readonly pendingProjectMoves?: ReadonlyArray<PendingProjectBoardProjectMove>;
+    readonly pendingChecklistEdits?: ReadonlyArray<PendingProjectBoardChecklistEdit>;
+    readonly pendingArchiveEdits?: ReadonlyArray<PendingProjectBoardArchiveEdit>;
     readonly liveThreads?: ReadonlyArray<EnvironmentThreadShell>;
     readonly archivedThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
     readonly providerEntries?: ReadonlyMap<string, SidebarProviderEntry>;
   } = {},
 ) {
   window.localStorage.removeItem(`t3code:board-label-filter:${ENVIRONMENT_ID}:${PROJECT_ID}`);
+  window.localStorage.removeItem(`t3code:board-show-archived:${ENVIRONMENT_ID}:${PROJECT_ID}`);
+  window.localStorage.removeItem(`t3code:board-all-projects-last-project:v1:${ENVIRONMENT_ID}`);
   mockState.cards = cards;
   mockState.liveThreads = options.liveThreads ?? [];
   mockState.archivedThreads = options.archivedThreads ?? [];
   mockState.archivedFetchCalls = [];
   mockState.pendingMovesAtom = Atom.make(options.pendingMoves ?? []);
   mockState.pendingProjectMovesAtom = Atom.make(options.pendingProjectMoves ?? []);
+  mockState.pendingChecklistEditsAtom = Atom.make(options.pendingChecklistEdits ?? []);
+  mockState.pendingArchiveEditsAtom = Atom.make(options.pendingArchiveEdits ?? []);
+  mockState.editChecklist.mockClear();
+  mockState.setArchived.mockClear();
   mockState.createCard.mockClear();
   mockState.updateCard.mockClear();
   mockState.moveCard.mockClear();
@@ -548,6 +612,7 @@ describe("ProjectBoardPage", () => {
           threadId: null,
           priority: "none",
           labels: [],
+          checklist: [],
         },
       });
     });
@@ -612,5 +677,357 @@ describe("ProjectBoardPage", () => {
         },
       });
     });
+  });
+
+  it("shows checklist progress with pending ticks, and ticks and pastes items from the dialog", async () => {
+    const item = ProjectBoardChecklistItemId.make;
+    using fixture = setup(
+      [
+        makeCard("a", "Ship checklists", "todo", 1, {
+          checklist: [
+            { id: item("one"), text: "Write the contract", done: true },
+            { id: item("two"), text: "Build the editor", done: false },
+            { id: item("three"), text: "Translate", done: false },
+          ],
+        }),
+      ],
+      {
+        pendingChecklistEdits: [
+          {
+            cardId: cardId("a"),
+            projectId: PROJECT_ID,
+            edit: { _tag: "update", itemId: item("two"), done: true },
+          },
+        ],
+      },
+    );
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    const progress = screen.getByTestId("project-board-card-checklist-progress");
+    await expect.element(progress).toHaveTextContent("2/3");
+    await expect.element(progress).toHaveAccessibleName("2 of 3 checklist items done");
+
+    await screen.getByRole("button", { name: "Card actions for Ship checklists" }).click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect
+      .element(dialog.getByTestId("project-board-checklist-count"))
+      .toHaveTextContent("2/3");
+
+    clickCheckbox(dialog.getByRole("checkbox", { name: "Mark Translate done" }).element());
+    expect(mockState.editChecklist).toHaveBeenCalledWith({
+      environmentId: ENVIRONMENT_ID,
+      input: {
+        projectId: PROJECT_ID,
+        cardId: cardId("a"),
+        edit: { _tag: "update", itemId: item("three"), done: true },
+      },
+    });
+
+    const addInput = dialog.getByTestId("project-board-checklist-add");
+    pasteText(addInput.element(), "- [ ] Review the diff\n- [x] Run the tests\nnot an item");
+    const added = mockState.editChecklist.mock.calls.at(-1)?.[0] as {
+      readonly input: { readonly edit: ProjectBoardChecklistEditForTest };
+    };
+    expect(added.input.edit._tag).toBe("add");
+    expect(added.input.edit.items?.map(({ text, done }) => ({ text, done }))).toEqual([
+      { text: "Review the diff", done: false },
+      { text: "Run the tests", done: true },
+    ]);
+    await expect.element(addInput).toHaveValue("");
+    expect(mockState.updateCard).not.toHaveBeenCalled();
+  });
+
+  it("creates a card with the checklist typed into the create dialog", async () => {
+    using fixture = setup([makeCard("a", "Existing", "todo", 1)]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    await screen.getByRole("button", { name: "Add card to To do" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabelText("Title").fill("Plan release");
+    const addInput = dialog.getByTestId("project-board-checklist-add");
+    await addInput.fill("Draft notes");
+    await userEvent.keyboard("{Enter}");
+    await addInput.fill("- [x] Tag the build");
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .element(dialog.getByTestId("project-board-checklist-count"))
+      .toHaveTextContent("1/2");
+    clickCheckbox(dialog.getByRole("checkbox", { name: "Mark Draft notes done" }).element());
+    await userEvent.type(dialog.getByLabelText("Title"), "{Enter}");
+
+    await vi.waitFor(() => {
+      expect(mockState.createCard).toHaveBeenCalled();
+    });
+    expect(mockState.editChecklist).not.toHaveBeenCalled();
+    expect(mockState.createCard).toHaveBeenCalledWith({
+      environmentId: ENVIRONMENT_ID,
+      input: expect.objectContaining({
+        title: "Plan release",
+        checklist: [
+          { text: "Draft notes", done: true },
+          { text: "Tag the build", done: true },
+        ],
+      }),
+    });
+  });
+
+  it("quick adds a card with inline #label and !priority syntax and keeps focus", async () => {
+    using fixture = setup([makeCard("a", "Existing", "todo", 1)]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    const quickAdd = screen.getByTestId("project-board-quick-add-doing");
+    await userEvent.click(quickAdd);
+    await userEvent.type(quickAdd, "Ship search #ui !high #board{Enter}");
+
+    await vi.waitFor(() => {
+      expect(mockState.createCard).toHaveBeenCalledWith({
+        environmentId: ENVIRONMENT_ID,
+        input: {
+          projectId: PROJECT_ID,
+          column: "doing",
+          title: "Ship search",
+          priority: "high",
+          labels: ["ui", "board"],
+        },
+      });
+    });
+    await expect.element(quickAdd).toHaveValue("");
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(quickAdd.element());
+    });
+    expect(
+      window.localStorage.getItem(`t3code:board-all-projects-last-project:v1:${ENVIRONMENT_ID}`),
+    ).toBe(JSON.stringify(PROJECT_ID));
+  });
+
+  it("focuses search with /, filters and highlights matches, and clears empty search state", async () => {
+    using fixture = setup([
+      makeCard("a", "Fix OAuth login", "todo", 1, {
+        notes: "Check **token** refresh",
+        labels: ["Auth"],
+        checklist: [
+          { id: ProjectBoardChecklistItemId.make("c1"), text: "Verify PKCE", done: false },
+        ],
+      }),
+      makeCard("b", "Polish sidebar", "doing", 1),
+    ]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    await userEvent.keyboard("/");
+    const searchInput = screen.getByTestId("project-board-search-input");
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(searchInput.element());
+    });
+
+    await userEvent.type(searchInput, "PKCE");
+    await expect.element(screen.getByText("Fix OAuth login")).toBeVisible();
+    await expect.element(screen.getByText("Polish sidebar")).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByTestId("project-board-card-checklist-match"))
+      .toHaveTextContent("Checklist: Verify PKCE");
+    expect(screen.container.querySelectorAll("mark").length).toBeGreaterThan(0);
+
+    await searchInput.fill("no-match-xyz");
+    const emptySearch = screen.getByTestId("project-board-search-empty");
+    await expect.element(emptySearch).toBeVisible();
+    await emptySearch.getByRole("button", { name: "Clear search" }).click();
+    await expect.element(screen.getByText("Polish sidebar")).toBeVisible();
+  });
+
+  it("renders stripped markdown on cards and markdown preview in the edit dialog", async () => {
+    using fixture = setup([
+      makeCard("a", "Docs card", "todo", 1, {
+        notes: "# Heading\n\n- First item\n- Second item\n\n```ts\nconst ok = true;\n```",
+      }),
+    ]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    const preview = screen.getByTestId("project-board-card-notes");
+    await expect
+      .element(preview)
+      .toHaveTextContent("Heading First item Second item const ok = true;");
+    expect(preview.element().textContent).not.toContain("```");
+
+    await screen.getByRole("button", { name: "Card actions for Docs card" }).click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByTestId("project-board-notes-preview-tab").click();
+
+    const mdPreview = dialog.getByTestId("project-board-notes-preview");
+    await expect.element(mdPreview).toBeVisible();
+    await vi.waitFor(() => {
+      expect(mdPreview.element().querySelectorAll("li").length).toBeGreaterThanOrEqual(2);
+      expect(mdPreview.element().textContent).toContain("const ok = true;");
+    });
+  });
+
+  it("toggles archived cards, restores an archived card, and confirms archive all done", async () => {
+    const recentDoneIso = "2099-01-01T00:00:00.000Z";
+    using fixture = setup([
+      makeCard("active-done", "Recent done", "done", 1, { doneAt: recentDoneIso }),
+      makeCard("archived-done", "Old done", "done", 2, {
+        doneAt: "2025-01-01T00:00:00.000Z",
+        archivedAt: "2025-01-02T00:00:00.000Z",
+      }),
+    ]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    await expect.element(screen.getByText("Recent done")).toBeVisible();
+    await expect.element(screen.getByText("Old done")).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByTestId("project-board-column-count-done"))
+      .toHaveTextContent("1");
+
+    await screen.getByTestId("project-board-toggle-archived").click();
+    await expect.element(screen.getByText("Old done")).toBeVisible();
+    await expect.element(screen.getByTestId("project-board-card-archived-badge")).toBeVisible();
+
+    await screen.getByRole("button", { name: "Restore card Old done" }).click();
+    await vi.waitFor(() => {
+      expect(mockState.setArchived).toHaveBeenCalledWith({
+        environmentId: ENVIRONMENT_ID,
+        input: { projectId: PROJECT_ID, cardId: cardId("archived-done"), archived: false },
+      });
+    });
+
+    mockState.setArchived.mockClear();
+    await screen.getByTestId("project-board-done-actions").click();
+    await page.getByRole("menuitem", { name: "Archive all done" }).click();
+    const alertDialog = page.getByRole("alertdialog");
+    await expect.element(alertDialog.getByText("Archive 1 card?")).toBeVisible();
+    // Browser tests load no CSS, so the unstyled AlertDialog backdrop intercepts pointer hit-testing.
+    (alertDialog.getByRole("button", { name: "Archive" }).element() as HTMLElement).click();
+
+    await vi.waitFor(() => {
+      expect(mockState.setArchived).toHaveBeenCalledWith({
+        environmentId: ENVIRONMENT_ID,
+        input: { projectId: PROJECT_ID, cardId: cardId("active-done"), archived: true },
+      });
+    });
+  });
+
+  it("copies the visible board as Markdown to the clipboard", async () => {
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    using fixture = setup([
+      makeCard("a", "Fix login", "todo", 1, { priority: "high", labels: ["bug"] }),
+      makeCard("b", "Shipped", "done", 1, { doneAt: "2099-01-01T00:00:00.000Z" }),
+    ]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    await screen.getByTestId("project-board-copy-markdown").click();
+    await vi.waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(
+        "## To do\n- [ ] Fix login (high, #bug)\n\n## Doing\n_No cards_\n\n## Done\n- [x] Shipped",
+      );
+    });
+    writeText.mockRestore();
+  });
+
+  it("moves focus between cards with arrow keys and opens edit dialog on Enter", async () => {
+    using fixture = setup([
+      makeCard("a", "First todo", "todo", 1),
+      makeCard("b", "Second todo", "todo", 2),
+      makeCard("c", "First doing", "doing", 1),
+    ]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    const cardA = screen.container.querySelector<HTMLElement>('[data-card-id="a"]')!;
+    const cardB = screen.container.querySelector<HTMLElement>('[data-card-id="b"]')!;
+    const cardC = screen.container.querySelector<HTMLElement>('[data-card-id="c"]')!;
+
+    cardA.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(cardB);
+
+    await userEvent.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(cardC);
+
+    await userEvent.keyboard("{Enter}");
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog).toBeVisible();
+    await expect.element(dialog.getByLabelText("Title")).toHaveValue("First doing");
+  });
+
+  it("opens the edit dialog when clicking a card on the project board", async () => {
+    using fixture = setup([makeCard("a", "Clickable card", "todo", 1)]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    await screen.getByText("Clickable card").click();
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog).toBeVisible();
+    await expect.element(dialog.getByLabelText("Title")).toHaveValue("Clickable card");
   });
 });

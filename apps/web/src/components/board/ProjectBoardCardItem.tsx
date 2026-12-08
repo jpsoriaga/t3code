@@ -1,7 +1,10 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { projectBoardCardThreadPrompt } from "@t3tools/client-runtime/state/project-board";
+import {
+  projectBoardCardThreadPrompt,
+  stripMarkdown,
+} from "@t3tools/client-runtime/state/project-board";
 import {
   PROJECT_BOARD_COLUMNS,
   type EnvironmentId,
@@ -13,6 +16,8 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
   ArrowRightLeftIcon,
   CheckCheckIcon,
   CheckIcon,
@@ -23,7 +28,14 @@ import {
   PlayIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useId, type CSSProperties, type MouseEvent, type Ref } from "react";
+import {
+  Fragment,
+  useId,
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
 
 import { ProviderInstanceIcon } from "~/components/chat/ProviderInstanceIcon";
 import { getTriggerDisplayModelName } from "~/components/chat/providerIconUtils";
@@ -48,6 +60,7 @@ import { toastManager } from "~/components/ui/toast";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { cn } from "~/lib/utils";
 import type { Project } from "~/types";
+import { BoardChecklistProgress } from "./BoardChecklist";
 import { BOARD_COLUMN_LABELS } from "./boardColumns";
 import { labelColorClass } from "./boardLabels";
 import { isBoardLinkedThreadReadyToReview } from "./boardPreferences";
@@ -69,6 +82,37 @@ const PRIORITY_EDGE_CLASS: Record<ProjectBoardPriority, string> = {
   high: "border-l-2 border-l-destructive",
 };
 
+function renderHighlightedText(text: string, query: string): ReactNode {
+  const needle = query.trim();
+  if (!needle) return text;
+  const lowerText = text.toLowerCase();
+  const lowerNeedle = needle.toLowerCase();
+  const parts: Array<{ readonly key: number; readonly node: ReactNode }> = [];
+  let cursor = 0;
+  let matchIndex = lowerText.indexOf(lowerNeedle, cursor);
+  if (matchIndex === -1) return text;
+  while (matchIndex !== -1) {
+    if (matchIndex > cursor) {
+      parts.push({ key: cursor, node: text.slice(cursor, matchIndex) });
+    }
+    const end = matchIndex + needle.length;
+    parts.push({
+      key: matchIndex,
+      node: (
+        <mark className="rounded-xs bg-warning/25 text-foreground">
+          {text.slice(matchIndex, end)}
+        </mark>
+      ),
+    });
+    cursor = end;
+    matchIndex = lowerText.indexOf(lowerNeedle, cursor);
+  }
+  if (cursor < text.length) {
+    parts.push({ key: cursor, node: text.slice(cursor) });
+  }
+  return parts.map((segment) => <Fragment key={segment.key}>{segment.node}</Fragment>);
+}
+
 interface ProjectBoardCardItemProps {
   readonly environmentId: EnvironmentId;
   readonly card: ProjectBoardCard;
@@ -76,12 +120,17 @@ interface ProjectBoardCardItemProps {
   readonly providerEntryByInstanceId?: ReadonlyMap<string, SidebarProviderEntry> | undefined;
   readonly project?: Project | null | undefined;
   readonly openOnClick?: boolean | undefined;
+  readonly searchQuery?: string | undefined;
+  readonly isArchived?: boolean | undefined;
   readonly canEdit: boolean;
   readonly canMove: boolean;
   readonly canDelete: boolean;
+  readonly canArchive?: boolean | undefined;
   readonly onEdit: (card: ProjectBoardCard) => void;
   readonly onMove: (card: ProjectBoardCard, column: ProjectBoardColumn) => void;
   readonly onDelete: (card: ProjectBoardCard) => void;
+  readonly onArchive?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onRestore?: ((card: ProjectBoardCard) => void) | undefined;
   readonly onStartThread?: ((card: ProjectBoardCard) => void) | undefined;
   readonly onMarkReviewed?: ((card: ProjectBoardCard) => void) | undefined;
   readonly onMarkDone?: ((card: ProjectBoardCard) => void) | undefined;
@@ -93,6 +142,7 @@ function ProjectBoardCardSurface(
     readonly style?: CSSProperties;
     readonly isDragging?: boolean;
     readonly isOverlay?: boolean;
+    readonly isExiting?: boolean;
     readonly dragAttributes?: ReturnType<typeof useSortable>["attributes"] | undefined;
     readonly dragListeners?: ReturnType<typeof useSortable>["listeners"] | undefined;
   },
@@ -122,12 +172,17 @@ function ProjectBoardCardSurface(
     providerEntryByInstanceId = EMPTY_PROVIDER_ENTRIES,
     project = null,
     openOnClick = false,
+    searchQuery = "",
+    isArchived = false,
     canEdit,
     canMove,
     canDelete,
+    canArchive = false,
     onEdit,
     onMove,
     onDelete,
+    onArchive,
+    onRestore,
     onStartThread,
     onMarkReviewed,
     onMarkDone,
@@ -135,6 +190,7 @@ function ProjectBoardCardSurface(
     style,
     isDragging = false,
     isOverlay = false,
+    isExiting = false,
     dragAttributes,
     dragListeners,
   } = props;
@@ -153,6 +209,17 @@ function ProjectBoardCardSurface(
   const showMarkReviewed = ready && canEdit && onMarkReviewed !== undefined;
   const showMarkDone =
     ready && canEdit && canMove && onMarkDone !== undefined && card.column !== "done";
+  const showArchiveAction =
+    canArchive && card.column === "done" && !isArchived && onArchive !== undefined;
+  const showRestoreAction = canArchive && isArchived && onRestore !== undefined;
+
+  const trimmedQuery = searchQuery.trim();
+  const lowerQuery = trimmedQuery.toLowerCase();
+  const strippedNotes = card.notes ? stripMarkdown(card.notes) : "";
+  const matchingChecklistItem =
+    lowerQuery.length > 0
+      ? (card.checklist.find((item) => item.text.toLowerCase().includes(lowerQuery)) ?? null)
+      : null;
 
   const modelInstanceId =
     liveShell !== null
@@ -204,7 +271,7 @@ function ProjectBoardCardSurface(
   function handleCardClick(event: MouseEvent<HTMLElement>) {
     if (!openOnClick || !canEdit || isOverlay) return;
     const target = event.target;
-    if (target instanceof HTMLElement && target.closest("button, a, [role='menuitem']")) {
+    if (target instanceof Element && target.closest("button, a, [role='menuitem']")) {
       return;
     }
     onEdit(card);
@@ -214,24 +281,32 @@ function ProjectBoardCardSurface(
     <article
       ref={cardRef}
       style={style}
-      data-testid="project-board-card"
-      data-card-id={card.id}
+      data-testid={isExiting ? "project-board-card-exiting" : "project-board-card"}
+      data-card-id={isExiting ? undefined : card.id}
       data-priority={card.priority}
       data-ready={ready ? "true" : undefined}
-      onClick={openOnClick ? handleCardClick : undefined}
-      {...(canMove ? dragAttributes : undefined)}
-      {...(canMove ? dragListeners : undefined)}
-      aria-labelledby={titleId}
+      data-archived={isArchived ? "true" : undefined}
+      aria-hidden={isExiting ? true : undefined}
+      tabIndex={isExiting || canMove ? undefined : 0}
+      onClick={!isExiting && openOnClick ? handleCardClick : undefined}
+      {...(!isExiting && canMove ? dragAttributes : undefined)}
+      {...(!isExiting && canMove ? dragListeners : undefined)}
+      aria-labelledby={isExiting ? undefined : titleId}
       className={cn(
         "group/board-card relative flex flex-col gap-2 rounded-lg border border-border/70 [--board-card-surface:var(--card)] bg-(--board-card-surface) p-3 shadow-xs/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        PRIORITY_EDGE_CLASS[card.priority],
+        !isOverlay && !isExiting && "board-card-enter",
+        isExiting && "board-card-exit pointer-events-none select-none",
+        !isArchived && PRIORITY_EDGE_CLASS[card.priority],
+        isArchived && "opacity-65",
         ready &&
+          !isArchived &&
           "[--board-card-surface:color-mix(in_srgb,var(--success)_4%,var(--card))] ring-1 ring-success/50",
         !isOverlay &&
           !isDragging &&
-          "transition-[transform,box-shadow] duration-150 hover:-translate-y-px hover:shadow-sm",
-        canMove && "cursor-grab touch-none active:cursor-grabbing",
-        !canMove && openOnClick && canEdit && "cursor-pointer",
+          !isExiting &&
+          "transition-[transform,box-shadow] duration-150 hover:-translate-y-px hover:shadow-sm motion-reduce:transition-none",
+        !isExiting && canMove && "cursor-grab touch-none active:cursor-grabbing",
+        !isExiting && !canMove && openOnClick && canEdit && "cursor-pointer",
         isDragging && "opacity-40",
         isOverlay && "rotate-1 cursor-grabbing border-ring/60 shadow-lg ring-1 ring-ring/40",
       )}
@@ -241,22 +316,27 @@ function ProjectBoardCardSurface(
           id={titleId}
           className="min-w-0 flex-1 line-clamp-2 text-sm font-medium leading-snug text-foreground break-words"
         >
-          {card.title}
+          {renderHighlightedText(card.title, trimmedQuery)}
         </h3>
         {!isOverlay ? (
           <div className="-mt-1 -mr-1 shrink-0" onPointerDown={(event) => event.stopPropagation()}>
             <Menu>
-              <MenuTrigger
+              <SharedTooltipTrigger
                 render={
-                  <Button
-                    size="icon-xs"
-                    variant="ghost-muted"
-                    aria-label={gt`Card actions for ${{ title: card.title }}`}
+                  <MenuTrigger
+                    render={
+                      <Button
+                        size="icon-xs"
+                        variant="ghost-muted"
+                        aria-label={gt`Card actions for ${{ title: card.title }}`}
+                      />
+                    }
                   />
                 }
+                label={gt`Card actions`}
               >
                 <MoreHorizontalIcon aria-hidden />
-              </MenuTrigger>
+              </SharedTooltipTrigger>
               <MenuPopup align="end">
                 {showMarkReviewed ? (
                   <MenuItem onClick={() => onMarkReviewed(card)}>
@@ -302,6 +382,18 @@ function ProjectBoardCardSurface(
                     </MenuSubPopup>
                   </MenuSub>
                 ) : null}
+                {showArchiveAction ? (
+                  <MenuItem onClick={() => onArchive(card)}>
+                    <ArchiveIcon aria-hidden />
+                    <T context="board card action, archive done card">Archive</T>
+                  </MenuItem>
+                ) : null}
+                {showRestoreAction ? (
+                  <MenuItem onClick={() => onRestore(card)}>
+                    <ArchiveRestoreIcon aria-hidden />
+                    <T context="board card action, restore archived card">Restore</T>
+                  </MenuItem>
+                ) : null}
                 {canDelete ? <MenuSeparator /> : null}
                 {canDelete ? (
                   <MenuItem variant="destructive" onClick={() => onDelete(card)}>
@@ -318,8 +410,23 @@ function ProjectBoardCardSurface(
       {!isOverlay ? (
         <div
           onPointerDown={(event) => event.stopPropagation()}
-          className="pointer-events-none absolute top-2 right-9 z-10 flex items-center gap-0.5 rounded-md bg-linear-to-r from-transparent via-(--board-card-surface) via-20% to-(--board-card-surface) pl-3 pr-0.5 opacity-0 transition-opacity group-hover/board-card:pointer-events-auto group-hover/board-card:opacity-100 group-focus-within/board-card:pointer-events-auto group-focus-within/board-card:opacity-100"
+          className="pointer-events-none absolute top-2 right-9 z-10 flex items-center gap-0.5 rounded-md bg-linear-to-r from-transparent via-(--board-card-surface) via-20% to-(--board-card-surface) pl-3 pr-0.5 opacity-0 transition-opacity group-hover/board-card:pointer-events-auto group-hover/board-card:opacity-100 group-focus-within/board-card:pointer-events-auto group-focus-within/board-card:opacity-100 motion-reduce:transition-none"
         >
+          {showRestoreAction ? (
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={gt`Restore card ${{ title: card.title }}`}
+                  onClick={() => onRestore(card)}
+                />
+              }
+              label={gt({ context: "board card action, restore archived card" })`Restore`}
+            >
+              <ArchiveRestoreIcon aria-hidden />
+            </SharedTooltipTrigger>
+          ) : null}
           {showMarkReviewed ? (
             <SharedTooltipTrigger
               render={
@@ -381,18 +488,22 @@ function ProjectBoardCardSurface(
           </SharedTooltipTrigger>
           {canMove ? (
             <Menu>
-              <MenuTrigger
+              <SharedTooltipTrigger
                 render={
-                  <Button
-                    size="icon-xs"
-                    variant="ghost-muted"
-                    aria-label={gt`Move card ${{ title: card.title }}`}
-                    title={gt`Move to`}
+                  <MenuTrigger
+                    render={
+                      <Button
+                        size="icon-xs"
+                        variant="ghost-muted"
+                        aria-label={gt`Move card ${{ title: card.title }}`}
+                      />
+                    }
                   />
                 }
+                label={gt`Move to`}
               >
                 <ArrowRightLeftIcon aria-hidden />
-              </MenuTrigger>
+              </SharedTooltipTrigger>
               <MenuPopup align="end">
                 {otherColumns.map((column) => (
                   <MenuItem key={column} onClick={() => onMove(card, column)}>
@@ -405,13 +516,32 @@ function ProjectBoardCardSurface(
         </div>
       ) : null}
 
-      {card.notes ? (
-        <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap break-words">
-          {card.notes}
+      {strippedNotes ? (
+        <p
+          data-testid="project-board-card-notes"
+          className="line-clamp-2 text-xs leading-relaxed text-muted-foreground break-words"
+        >
+          {renderHighlightedText(strippedNotes, trimmedQuery)}
+        </p>
+      ) : null}
+
+      {matchingChecklistItem !== null ? (
+        <p
+          data-testid="project-board-card-checklist-match"
+          className="truncate text-2xs text-muted-foreground"
+        >
+          <T>
+            Checklist: <Var>{renderHighlightedText(matchingChecklistItem.text, trimmedQuery)}</Var>
+          </T>
         </p>
       ) : null}
 
       <div className="flex flex-wrap items-center gap-1.5" data-testid="project-board-card-meta">
+        {isArchived ? (
+          <Badge variant="secondary" size="sm" data-testid="project-board-card-archived-badge">
+            <T context="board card state">Archived</T>
+          </Badge>
+        ) : null}
         {ready ? (
           <Badge variant="success" size="sm" data-testid="project-board-card-ready-pill">
             <T>Ready to review</T>
@@ -419,19 +549,26 @@ function ProjectBoardCardSurface(
         ) : null}
         {card.labels.length > 0 ? (
           <div className="flex flex-wrap gap-1" data-testid="project-board-card-labels">
-            {card.labels.map((label) => (
-              <span
-                key={label}
-                className={cn(
-                  "inline-flex max-w-full items-center rounded-full px-1.5 py-0.5 text-2xs font-medium leading-none",
-                  labelColorClass(label),
-                )}
-              >
-                <span className="truncate">{label}</span>
-              </span>
-            ))}
+            {card.labels.map((label) => {
+              const labelMatches =
+                lowerQuery.length > 0 && label.toLowerCase().includes(lowerQuery);
+              return (
+                <span
+                  key={label}
+                  data-search-match={labelMatches ? "true" : undefined}
+                  className={cn(
+                    "inline-flex max-w-full items-center rounded-full px-1.5 py-0.5 text-2xs font-medium leading-none",
+                    labelColorClass(label),
+                    labelMatches && "ring-1 ring-warning/80",
+                  )}
+                >
+                  <span className="truncate">{label}</span>
+                </span>
+              );
+            })}
           </div>
         ) : null}
+        <BoardChecklistProgress items={card.checklist} />
         {liveShell !== null ? (
           <span
             data-testid="project-board-card-agent-badge"
@@ -526,4 +663,8 @@ export function ProjectBoardCardItem(props: ProjectBoardCardItemProps) {
 
 export function ProjectBoardCardOverlay(props: ProjectBoardCardItemProps) {
   return <ProjectBoardCardSurface {...props} isOverlay />;
+}
+
+export function ProjectBoardExitingCard(props: ProjectBoardCardItemProps) {
+  return <ProjectBoardCardSurface {...props} isExiting />;
 }

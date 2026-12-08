@@ -6527,6 +6527,7 @@
   "6e63446be265174c": "Issues öffnen",
   "5f8b58f09ec0e44f": "Alle Boards öffnen",
   "2e36dabba90ee918": "Projektboard öffnen",
+  "e30223dcac690374": "Board als Markdown kopieren",
   "b866e1959757991e": "Aktuellen Thread zum Board hinzufügen",
   "c239ef746faef305": "T3 Code in einer anderen App verwenden (MCP)",
   "c4a57796810f295b": "Workflows öffnen",
@@ -9194,12 +9195,43 @@
   "5c78ae20b9d5aedf": "Karte hinzufügen",
   "1d716405b9369793": "Board konnte nicht geladen werden",
   "9bbecec926c3b695": "Wiederholen",
-  "f798950d48d715f9": "Noch keine Karten",
-  "acfee8bd9d35bbfd": "Karten aus jedem Projekt in dieser Umgebung erscheinen hier.",
+  "fed71aaee2c0bf20": "Arbeit über alle Projekte hinweg planen",
+  "f93415374cbd77da": "Halte anstehende Aufgaben, aktive Threads und erledigte Arbeit auf einem Board über alle Projekte organisiert.",
+  "58cc938082d9abb4": "Erste Karte hinzufügen",
+  "e8d4a16210d4353d": [
+    "Drücke jederzeit ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", um eine Karte hinzuzufügen"
+  ],
+  "35db30209f0a16c4": "Keine passenden Karten",
+  "f7b16658a12922b5": [
+    "Keine Karten entsprechen „",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "“."
+  ],
+  "3e2e4940c7332c07": "Suche leeren",
+  "2b4abac8c238d579": [["done"], " von ", ["total"], " Checklistenpunkten erledigt"],
+  "44156327e6ab9644": [["item"], " verschieben, Punkt ", ["position"], " von ", ["count"]],
+  "ac34145a6ebbb889": "Zum Umordnen ziehen (Alt+↑/↓)",
+  "2d3b866134b0b05a": [["item"], " als nicht erledigt markieren"],
+  "c4a4d246061aac8f": [["item"], " als erledigt markieren"],
+  "e71c2a2cff53ddaf": "Checklistenpunkt",
+  "7a24561a4253658a": [["item"], " löschen"],
+  "3b87611fd0930906": "Punkt löschen",
+  "a15400cffaff812f": "Maximal 100 Punkte",
+  "17749adcfb3f63fc": "Punkt hinzufügen oder Markdown-Checkliste einfügen",
+  "91e6f9f4975bde0c": "Checkliste",
   "64c09a5c6bbba369": "Kein Thread",
   "31a015355ca74dc7": "Thread nicht verfügbar",
   "f00d7aef855de9f8": [["title"], " (archiviert)"],
   "e0fee468937fdb90": "Was muss erledigt werden?",
+  "e88903212b18f640": "Notizansicht",
   "4a237283f0ff41e7": "Optionale Details oder Kontext",
   "3ca896dc7d505417": "Die erste Nachricht, die ein von dieser Karte gestarteter Thread sendet",
   "a4627c1533e29c7d": "Priorität",
@@ -9217,6 +9249,9 @@
   "1bc7a3f48ce7a85b": "Karte bearbeiten",
   "3ac8ed47fe50bd34": "Titel",
   "2f4ef70d15027bb0": "Notizen",
+  "ce9139e2f606148d": "Bearbeiten",
+  "74f07bd776483de7": "Vorschau",
+  "7098516868badff7": "Nichts für die Vorschau",
   "3c6e7b02cb4c62de": "Prompt",
   "db89367b182189de": "Priorität",
   "166e4903e8ae7b37": "Labels",
@@ -9239,6 +9274,9 @@
   "281abb40310e90ac": "Wartet auf Eingabe",
   "7486307de17363eb": "Fehler",
   "83d6fe90e4598809": ["Kartenaktionen für ", ["title"]],
+  "81a8067b4922e7f8": "Kartenaktionen",
+  "dd69be55ab88a9c5": ["Karte ", ["title"], " wiederherstellen"],
+  "0bed7e7bf9353d57": "Wiederherstellen",
   "3ab9e37b9411f0dc": "Als geprüft markieren",
   "a881f20ee1d07f09": "Als erledigt markieren",
   "5f40059a9d7e2d68": "Erledigt",
@@ -9252,7 +9290,17 @@
   "7943a27613e9c822": "Prompt kopieren",
   "f5b66c481aa3e4df": "Bearbeiten",
   "78253300f9f94d2b": "Verschieben nach",
+  "bd4321b10d3f32c6": "Archivieren",
+  "417921fe20125612": "Wiederherstellen",
   "aba29e77e52bca46": "Löschen",
+  "203d0de633037820": [
+    "Checkliste: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "1d72cc9cf08ab0d4": "Archiviert",
   "739ddc8af3f10901": "Bereit zur Prüfung",
   "23a8bc6d282c6b72": [
     "aktualisiert ",
@@ -9263,10 +9311,53 @@
   ],
   "4fc9e27415880cc4": "Board",
   "9eda62107551fc6d": "Alle Projekte",
+  "f798950d48d715f9": "Noch keine Karten",
   "aa13605b98ce4582": "Behalte offene Aufgaben für dieses Projekt im Blick.",
   "46a23a5e6669798b": "Karte konnte nicht aktualisiert werden",
   "f6ce90371707494d": "Fehler beim Aktualisieren der Karte.",
+  "f0c853960ababaca": "Checkliste konnte nicht aktualisiert werden",
   "cc1db013c74c5606": "Karte konnte nicht als geprüft markiert werden",
+  "953ff52618287d31": "Karte konnte nicht archiviert werden",
+  "82637879006d51b3": "Karte konnte nicht wiederhergestellt werden",
+  "9b87e360f7924876": "Archivieren der Karte fehlgeschlagen.",
+  "20bece934ce06cdc": "Wiederherstellen der Karte fehlgeschlagen.",
+  "6f56f420b9df5049": "Es konnten nicht alle Karten archiviert werden",
+  "75d364ac6d2ffb08": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Karte konnte nicht archiviert werden."],
+        "other": [["count"], " Karten konnten nicht archiviert werden."]
+      }
+    ]
+  ],
+  "62bbcf240ad783b2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Karte archiviert"],
+        "other": [["count"], " Karten archiviert"]
+      }
+    ]
+  ],
+  "d917512a87e8458d": "Board als Markdown kopiert",
+  "f19b7e5e9baceb57": "Board konnte nicht kopiert werden",
+  "161f5cfcefb404fe": "läuft",
+  "8323d0e8b0881219": "wartet auf Eingabe",
+  "b82c278beeaab681": "fehlerhaft",
+  "61705a725a36e38c": "inaktiv",
+  "43fc09715da6665b": "Keine Karten",
+  "7b6fa2d25194b43a": ["Checkliste ", ["done"], "/", ["total"]],
+  "918750c730b4cb95": ["Thread: ", ["title"], " · ", ["status"]],
+  "9e259392c649c774": ["Thread: ", ["title"]],
+  "c16428509d6110d8": "Karten durchsuchen",
+  "7396d44bd1e6a2d7": "Suche leeren",
+  "e958b816eb430933": "Karte hinzufügen…",
+  "e195b15ac0be5ed8": ["Karte schnell zu ", ["column"], " hinzufügen"],
+  "4bdd69d2b43552e3": ["Projekt für Schnelleingabe: ", ["project"]],
+  "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
   "e04dc7ddd1312199": [
     [
       "count",
@@ -9277,6 +9368,10 @@
       }
     ]
   ],
+  "5ced38e8849eda2d": ["Archivierte ausblenden (", ["count"], ")"],
+  "6ddd6cfe9ceba5cc": ["Archivierte anzeigen (", ["count"], ")"],
+  "993710fc0662fbaf": "Aktionen für Spalte Erledigt",
+  "d7bec284d1d474b5": "Spaltenaktionen",
   "6cb18c6792a92084": ["Karte hinzufügen zu ", ["column"]],
   "59467bce3c2d771e": ["Karte ", ["title"], " aufgenommen"],
   "cd87b569264f704f": "Karte aufgenommen",
@@ -9284,7 +9379,34 @@
   "95ed4c510a39660f": ["Karte ", ["title"], " in ", ["column"], " abgelegt"],
   "ba698c70f3a9862b": ["Ziehen für Karte ", ["title"], " abgebrochen"],
   "bb4d4b4bf6689dee": "Ziehen abgebrochen",
+  "2d28a736bf8f588b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Karte archivieren?"],
+        "other": [["count"], " Karten archivieren?"]
+      }
+    ]
+  ],
   "3fe9728594a7340c": "Filter zurücksetzen",
+  "325f8edb75816618": [
+    "Archivierte ausblenden (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "49f0502f7e5a34a8": [
+    "Archivierte anzeigen (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "10faea79eda70858": "Alle erledigten archivieren",
   "250b67409d9e9312": "Keine Karten",
   "e81eb41c412d4281": "Karte löschen?",
   "c53670cf2da0fa72": [
@@ -9295,6 +9417,7 @@
     },
     " dauerhaft vom Board entfernt."
   ],
+  "c71187ff8cff5f6d": "Archivierte Karten sind standardmäßig in Erledigt ausgeblendet und können jederzeit wiederhergestellt werden.",
   "c854116a8e353184": [
     [
       "count",
@@ -14430,7 +14553,6 @@
     "“"
   ],
   "335f16c766b675f9": "Die Hosts wurden danach durchsucht. Versuche weniger Wörter oder suche nach Nummer, Autor oder Branch.",
-  "3e2e4940c7332c07": "Suche leeren",
   "904ba7dd648e09c0": "Alle",
   "497c9e51db9e4bce": "Nur Entwürfe",
   "2d1a5f9429b12bf0": "Entwürfe ausblenden",
@@ -17373,6 +17495,7 @@
   "e18fd44f484b3828": "Vorschau: URL fokussieren",
   "12d674360d35e41c": "Vorschau: Auf Seite suchen",
   "7a7c430a8f34e681": "Board: Neue Karte",
+  "ca32352f108bd81a": "Board: Suchen",
   "1ff0e38c0910f5b9": ["Thread: Springen: ", ["n"]],
   "e4578896f73e2944": ["Modellauswahl: Springen: ", ["n"]],
   "c173c8bbc749f2b9": ["Skript ausführen: ", ["name"]],

@@ -9,7 +9,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
+  applyProjectBoardChecklistEdit,
   ProjectBoardCardId,
+  ProjectBoardCardNotDoneError,
+  ProjectBoardChecklistItemId,
   ProjectBoardCardNotFoundError,
   ProjectBoardInvalidMoveError,
   ProjectBoardProjectNotFoundError,
@@ -19,12 +22,14 @@ import {
   type ProjectBoardCardList,
   type ProjectBoardCreateCardInput,
   type ProjectBoardDeleteCardInput,
+  type ProjectBoardEditChecklistInput,
   type ProjectBoardError,
   type ProjectBoardLinkStartedThreadInput,
   type ProjectBoardListCardsInput,
   type ProjectBoardMoveCardInput,
   type ProjectBoardMoveCardToProjectInput,
   type ProjectBoardOpenCardCounts,
+  type ProjectBoardSetArchivedInput,
   type ProjectBoardUpdateCardInput,
   type ProjectId,
   type ThreadId,
@@ -61,6 +66,14 @@ export class ProjectBoard extends Context.Service<
     readonly deleteCard: (
       input: ProjectBoardDeleteCardInput,
     ) => Effect.Effect<void, ProjectBoardError>;
+    /** Applies one checklist change without touching the card's other fields. */
+    readonly editChecklist: (
+      input: ProjectBoardEditChecklistInput,
+    ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
+    /** Archives a Done card, or restores an archived card by clearing `archivedAt` and re-stamping `doneAt`. */
+    readonly setArchived: (
+      input: ProjectBoardSetArchivedInput,
+    ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
   }
 >()("t3/project/ProjectBoard") {}
 
@@ -155,6 +168,13 @@ const make = Effect.gen(function* () {
       const prompt = input.prompt?.trim() ? input.prompt : null;
       const priority = input.priority ?? "none";
       const labels = normalizeLabels(input.labels ?? []);
+      const checklist = yield* Effect.forEach(input.checklist ?? [], (item) =>
+        random
+          .uuidV4()
+          .pipe(
+            Effect.map((itemId) => ({ ...item, id: ProjectBoardChecklistItemId.make(itemId) })),
+          ),
+      );
       const id = ProjectBoardCardId.make(yield* random.uuidV4());
       const createdAt = DateTime.formatIso(yield* DateTime.now);
       return yield* cards
@@ -168,6 +188,7 @@ const make = Effect.gen(function* () {
           threadId,
           priority,
           labels,
+          checklist,
           createdAt,
         })
         .pipe(Effect.mapError(storageError("ProjectBoard.createCard")));
@@ -294,6 +315,49 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const editChecklist: ProjectBoard["Service"]["editChecklist"] = Effect.fn(
+    "ProjectBoard.editChecklist",
+  )(function* (input) {
+    const updatedAt = DateTime.formatIso(yield* DateTime.now);
+    const edited = yield* cards
+      .editChecklist({
+        cardId: input.cardId,
+        edit: (checklist) => applyProjectBoardChecklistEdit(checklist, input.edit),
+        updatedAt,
+      })
+      .pipe(Effect.mapError(storageError("ProjectBoard.editChecklist")));
+    if (Option.isNone(edited)) {
+      return yield* new ProjectBoardCardNotFoundError({ cardId: input.cardId });
+    }
+    return edited.value;
+  });
+
+  const setArchived: ProjectBoard["Service"]["setArchived"] = Effect.fn("ProjectBoard.setArchived")(
+    function* (input) {
+      const existing = yield* requireCard(input.cardId);
+      if (input.archived && existing.column !== "done") {
+        return yield* new ProjectBoardCardNotDoneError({
+          cardId: input.cardId,
+          column: existing.column,
+        });
+      }
+      const updatedAt = DateTime.formatIso(yield* DateTime.now);
+      const archivedAt = input.archived ? updatedAt : null;
+      const doneAt = input.archived
+        ? (existing.doneAt ?? updatedAt)
+        : existing.column === "done"
+          ? updatedAt
+          : null;
+      const updated = yield* cards
+        .setArchived({ cardId: input.cardId, archivedAt, doneAt, updatedAt })
+        .pipe(Effect.mapError(storageError("ProjectBoard.setArchived")));
+      if (Option.isNone(updated)) {
+        return yield* new ProjectBoardCardNotFoundError({ cardId: input.cardId });
+      }
+      return updated.value;
+    },
+  );
+
   return ProjectBoard.of({
     listCards,
     listAllCards,
@@ -304,6 +368,8 @@ const make = Effect.gen(function* () {
     moveCardToProject,
     linkStartedThread,
     deleteCard,
+    editChecklist,
+    setArchived,
   });
 });
 

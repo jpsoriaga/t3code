@@ -19,7 +19,12 @@ import {
 } from "@dnd-kit/sortable";
 import {
   applyProjectBoardMoves,
+  formatProjectBoardMarkdown,
+  isProjectBoardCardArchived,
+  parseProjectBoardQuickAdd,
+  type ParsedProjectBoardQuickAdd,
   type PendingProjectBoardMove,
+  type ProjectBoardMarkdownThreadInfo,
 } from "@t3tools/client-runtime/state/project-board";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -27,15 +32,35 @@ import {
   ProjectBoardCardId,
   type EnvironmentId,
   type ProjectBoardCard,
+  type ProjectBoardChecklistEdit,
   type ProjectBoardColumn,
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
 import type * as Cause from "effect/Cause";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
-import { FilterIcon, PlusIcon, TagIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import {
+  ArchiveIcon,
+  ClipboardCopyIcon,
+  FilterIcon,
+  MoreHorizontalIcon,
+  PlusIcon,
+  SearchIcon,
+  TagIcon,
+  XIcon,
+} from "lucide-react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
+import { ProjectFavicon } from "~/components/ProjectFavicon";
+import { resolveSidebarRowStatus } from "~/components/Sidebar.logic";
 import type { SidebarProviderEntry } from "~/components/sidebar/SidebarThreadRow";
 import {
   AlertDialog,
@@ -48,6 +73,7 @@ import {
 } from "~/components/ui/alert-dialog";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { Kbd } from "~/components/ui/kbd";
 import {
   Menu,
   MenuCheckboxItem,
@@ -60,15 +86,17 @@ import { ScrollArea } from "~/components/ui/scroll-area";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Skeleton } from "~/components/ui/skeleton";
 import { toastManager } from "~/components/ui/toast";
+import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { cn } from "~/lib/utils";
 import { projectBoardEnvironment } from "~/state/projectBoard";
 import { useAtomCommand } from "~/state/use-atom-command";
 import type { Project } from "~/types";
-import { BOARD_COLUMN_LABELS } from "./boardColumns";
+import { BOARD_COLUMN_LABELS, BOARD_PRIORITY_LABELS } from "./boardColumns";
 import type { ProjectBoardCardDraft } from "./ProjectBoardCardDialog";
 import {
   ProjectBoardCardItem,
   ProjectBoardCardOverlay,
+  ProjectBoardExitingCard,
   type ProjectBoardLinkedThread,
 } from "./ProjectBoardCardItem";
 import {
@@ -151,6 +179,31 @@ export function useSaveBoardCard(environmentId: EnvironmentId) {
   return save;
 }
 
+/** Applies one checklist change at once, shown before the server answers; a failure toasts. */
+export function useEditBoardChecklist(environmentId: EnvironmentId) {
+  const gt = useGT();
+  const editChecklist = useAtomCommand(projectBoardEnvironment.editChecklist);
+
+  return async function edit(
+    card: Pick<ProjectBoardCard, "id" | "projectId">,
+    change: ProjectBoardChecklistEdit,
+  ): Promise<boolean> {
+    const result = await editChecklist({
+      environmentId,
+      input: { projectId: card.projectId, cardId: card.id, edit: change },
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not update checklist`,
+        description: commandErrorMessage(result, gt`Failed to update card.`),
+      });
+      return false;
+    }
+    return true;
+  };
+}
+
 export function useReviewBoardCard(environmentId: EnvironmentId) {
   const gt = useGT();
   const updateCard = useAtomCommand(projectBoardEnvironment.updateCard);
@@ -200,6 +253,399 @@ export function useReviewBoardCard(environmentId: EnvironmentId) {
   }
 
   return { markReviewed, markDone };
+}
+
+export function useArchiveBoardCard(environmentId: EnvironmentId) {
+  const gt = useGT();
+  const setArchivedCommand = useAtomCommand(projectBoardEnvironment.setArchived);
+
+  async function setArchived(card: ProjectBoardCard, archived: boolean): Promise<boolean> {
+    const result = await setArchivedCommand({
+      environmentId,
+      input: {
+        projectId: card.projectId,
+        cardId: card.id,
+        archived,
+      },
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: archived ? gt`Could not archive card` : gt`Could not restore card`,
+        description: commandErrorMessage(
+          result,
+          archived ? gt`Failed to archive card.` : gt`Failed to restore card.`,
+        ),
+      });
+      return false;
+    }
+    return true;
+  }
+
+  async function archiveAllDone(cards: ReadonlyArray<ProjectBoardCard>): Promise<boolean> {
+    if (cards.length === 0) return true;
+    let failed = 0;
+    for (const card of cards) {
+      const result = await setArchivedCommand({
+        environmentId,
+        input: {
+          projectId: card.projectId,
+          cardId: card.id,
+          archived: true,
+        },
+      });
+      if (result._tag === "Failure") {
+        failed += 1;
+      }
+    }
+    if (failed > 0) {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not archive all cards`,
+        description: gt`${plural(
+          { count: failed },
+          {
+            one: part`${{ count: failed }} card failed to archive.`,
+            other: part`${{ count: failed }} cards failed to archive.`,
+          },
+        )}`,
+      });
+      return false;
+    }
+    toastManager.add({
+      type: "success",
+      title: gt`${plural(
+        { count: cards.length },
+        {
+          one: part`Archived ${{ count: cards.length }} card`,
+          other: part`Archived ${{ count: cards.length }} cards`,
+        },
+      )}`,
+    });
+    return true;
+  }
+
+  return { setArchived, archiveAllDone };
+}
+
+export function useCopyBoardMarkdown(input: {
+  readonly cards: ReadonlyArray<ProjectBoardCard>;
+  readonly threadsById: ReadonlyMap<ThreadId, ProjectBoardLinkedThread>;
+  readonly projects?: ReadonlyArray<Project> | undefined;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { copyToClipboard } = useCopyToClipboard({
+    onCopy: () => {
+      toastManager.add({
+        type: "success",
+        title: gt`Board copied as Markdown`,
+      });
+    },
+    onError: () => {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not copy board`,
+      });
+    },
+  });
+
+  const untitledThreadLabel = gt`Untitled thread`;
+  const runningLabel = gt({ context: "linked thread status in markdown" })`running`;
+  const waitingLabel = gt({ context: "linked thread status in markdown" })`waiting for input`;
+  const erroredLabel = gt({ context: "linked thread status in markdown" })`errored`;
+  const idleLabel = gt({ context: "linked thread status in markdown" })`idle`;
+  const emptyColumnLabel = gt`No cards`;
+
+  function copyBoard() {
+    const markdownThreads = new Map<ThreadId, ProjectBoardMarkdownThreadInfo>();
+    for (const [id, thread] of input.threadsById) {
+      const title = thread.title.trim() || untitledThreadLabel;
+      let status: string | null = null;
+      if (thread.archivedAt === null && thread.shell !== undefined) {
+        const rowStatus = resolveSidebarRowStatus(thread.shell);
+        if (rowStatus === "preparing" || rowStatus === "working") {
+          status = runningLabel;
+        } else if (
+          rowStatus === "input" ||
+          rowStatus === "approval" ||
+          rowStatus === "request" ||
+          rowStatus === "waiting"
+        ) {
+          status = waitingLabel;
+        } else if (rowStatus === "failed" || rowStatus === "limited") {
+          status = erroredLabel;
+        } else {
+          status = idleLabel;
+        }
+      }
+      markdownThreads.set(id, { title, status });
+    }
+
+    const markdown = formatProjectBoardMarkdown({
+      cards: input.cards,
+      threadsById: markdownThreads,
+      projects: input.projects,
+      labels: {
+        columns: {
+          todo: m(BOARD_COLUMN_LABELS.todo),
+          doing: m(BOARD_COLUMN_LABELS.doing),
+          done: m(BOARD_COLUMN_LABELS.done),
+        },
+        priorities: {
+          low: m(BOARD_PRIORITY_LABELS.low).toLowerCase(),
+          medium: m(BOARD_PRIORITY_LABELS.medium).toLowerCase(),
+          high: m(BOARD_PRIORITY_LABELS.high).toLowerCase(),
+        },
+        emptyColumn: emptyColumnLabel,
+        checklist: (done, total) => gt`checklist ${{ done }}/${{ total }}`,
+        thread: (title, status) =>
+          status ? gt`thread: ${{ title }} · ${{ status }}` : gt`thread: ${{ title }}`,
+      },
+    });
+    copyToClipboard(markdown, undefined);
+  }
+
+  return copyBoard;
+}
+
+export function BoardCopyMarkdownButton(props: { readonly onClick: () => void }) {
+  const gt = useGT();
+  const label = gt`Copy board as Markdown`;
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          size="icon-xs"
+          variant="outline"
+          aria-label={label}
+          data-testid="project-board-copy-markdown"
+          onClick={props.onClick}
+        />
+      }
+      label={label}
+    >
+      <ClipboardCopyIcon aria-hidden />
+    </SharedTooltipTrigger>
+  );
+}
+
+export function BoardSearchInput(props: {
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly inputRef: RefObject<HTMLInputElement | null>;
+}) {
+  const gt = useGT();
+  const { value, onChange, inputRef } = props;
+  const [expanded, setExpanded] = useState(false);
+  const showExpanded = expanded || value.length > 0;
+
+  function handleExpand() {
+    setExpanded(true);
+    requestAnimationFrame(() => {
+      inputRef.current?.focus();
+    });
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (value.length > 0) {
+      onChange("");
+    } else {
+      setExpanded(false);
+      event.currentTarget.blur();
+    }
+  }
+
+  return (
+    <div className="flex items-center">
+      {!showExpanded ? (
+        <span className="sm:hidden">
+          <SharedTooltipTrigger
+            render={
+              <Button
+                size="icon-xs"
+                variant="outline"
+                aria-label={gt`Search cards`}
+                data-testid="project-board-search-trigger"
+                onClick={handleExpand}
+              />
+            }
+            label={gt`Search cards`}
+          >
+            <SearchIcon aria-hidden />
+          </SharedTooltipTrigger>
+        </span>
+      ) : null}
+      <div
+        className={cn(
+          "relative items-center rounded-md border border-input bg-background text-xs focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring",
+          showExpanded ? "flex w-44" : "hidden sm:flex sm:w-44",
+        )}
+      >
+        <SearchIcon
+          aria-hidden
+          className="pointer-events-none ml-2 size-3.5 shrink-0 text-muted-foreground"
+        />
+        <input
+          ref={inputRef}
+          type="search"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          onBlur={() => {
+            if (value.length === 0) setExpanded(false);
+          }}
+          onKeyDown={handleKeyDown}
+          placeholder={gt`Search cards`}
+          aria-label={gt`Search cards`}
+          data-testid="project-board-search-input"
+          className="h-6 min-w-0 flex-1 bg-transparent px-1.5 text-xs text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+        />
+        <span className="flex size-6 shrink-0 items-center justify-center">
+          {value.length > 0 ? (
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={gt`Clear search`}
+                  data-testid="project-board-search-clear"
+                  onClick={() => {
+                    onChange("");
+                    inputRef.current?.focus();
+                  }}
+                />
+              }
+              label={gt`Clear search`}
+            >
+              <XIcon aria-hidden />
+            </SharedTooltipTrigger>
+          ) : (
+            <span className="pointer-events-none hidden sm:inline-flex">
+              <Kbd>/</Kbd>
+            </span>
+          )}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function BoardQuickAdd(props: {
+  readonly column: ProjectBoardColumn;
+  readonly columnLabel: string;
+  readonly onQuickAdd: (
+    column: ProjectBoardColumn,
+    parsed: ParsedProjectBoardQuickAdd,
+    projectId?: ProjectId,
+  ) => Promise<boolean>;
+  readonly projects?: ReadonlyArray<Project> | undefined;
+  readonly selectedProjectId?: ProjectId | null | undefined;
+  readonly onSelectProject?: ((projectId: ProjectId) => void) | undefined;
+}) {
+  const gt = useGT();
+  const { column, columnLabel, onQuickAdd, projects, selectedProjectId, onSelectProject } = props;
+  const [text, setText] = useState("");
+  const [focused, setFocused] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const selectedProject =
+    projects && selectedProjectId
+      ? (projects.find((project) => project.id === selectedProjectId) ?? projects[0] ?? null)
+      : (projects?.[0] ?? null);
+
+  async function submit() {
+    if (submitting) return;
+    const parsed = parseProjectBoardQuickAdd(text);
+    if (parsed === null) return;
+    setSubmitting(true);
+    const created = await onQuickAdd(column, parsed, selectedProject?.id);
+    setSubmitting(false);
+    if (created) {
+      setText("");
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+      });
+    }
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void submit();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      setText("");
+      event.currentTarget.blur();
+    }
+  }
+
+  return (
+    <div className="px-3 pb-1.5">
+      <div className="flex items-center gap-1 rounded-lg border border-border/70 bg-background/80 pl-2 pr-1 focus-within:border-ring/70 focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring">
+        <PlusIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        <input
+          ref={inputRef}
+          value={text}
+          disabled={submitting}
+          onChange={(event) => setText(event.target.value)}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onKeyDown={handleKeyDown}
+          placeholder={gt`Add a card…`}
+          aria-label={gt`Quick add card to ${{ column: columnLabel }}`}
+          data-testid={`project-board-quick-add-${column}`}
+          className="h-7 min-w-0 flex-1 bg-transparent px-1 text-xs text-foreground outline-none placeholder:text-muted-foreground/80 disabled:opacity-50"
+        />
+        {projects && projects.length > 0 && selectedProject && onSelectProject ? (
+          <Menu>
+            <SharedTooltipTrigger
+              render={
+                <MenuTrigger
+                  render={
+                    <Button
+                      size="icon-xs"
+                      variant="ghost-muted"
+                      aria-label={gt`Quick add project: ${{ project: selectedProject.title }}`}
+                      data-testid={`project-board-quick-add-project-${column}`}
+                    />
+                  }
+                />
+              }
+              label={gt`Project: ${{ project: selectedProject.title }}`}
+            >
+              <ProjectFavicon project={selectedProject} className="size-3.5 shrink-0" />
+            </SharedTooltipTrigger>
+            <MenuPopup align="end">
+              {projects.map((project) => (
+                <MenuItem key={project.id} onClick={() => onSelectProject(project.id)}>
+                  <ProjectFavicon project={project} className="size-3.5 shrink-0" />
+                  <span className="truncate">{project.title}</span>
+                </MenuItem>
+              ))}
+            </MenuPopup>
+          </Menu>
+        ) : null}
+      </div>
+      <div
+        aria-hidden
+        className={cn(
+          "pointer-events-none mt-1 flex h-5 items-center gap-1 overflow-hidden px-0.5 text-2xs text-muted-foreground transition-opacity duration-150 motion-reduce:transition-none",
+          focused ? "opacity-100" : "opacity-0",
+        )}
+      >
+        <Kbd>#label</Kbd>
+        <Kbd>!high</Kbd>
+        <Kbd>!med</Kbd>
+        <Kbd>!low</Kbd>
+      </div>
+    </div>
+  );
 }
 
 export function BoardReadyToReviewBadge(props: { readonly count: number }) {
@@ -349,23 +795,51 @@ export function ProjectBoardSkeleton() {
   );
 }
 
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
 function ProjectBoardColumnSection(props: {
   readonly environmentId: EnvironmentId;
   readonly column: ProjectBoardColumn;
   readonly columnLabel: string;
   readonly cards: ReadonlyArray<ProjectBoardCard>;
+  readonly activeCount: number;
+  readonly isDraggingAny: boolean;
+  readonly archivedDoneCount?: number | undefined;
+  readonly showArchived?: boolean | undefined;
+  readonly onToggleShowArchived?: (() => void) | undefined;
+  readonly onArchiveAllDone?: (() => void) | undefined;
+  readonly searchQuery?: string | undefined;
   readonly threadsById: ReadonlyMap<ThreadId, ProjectBoardLinkedThread>;
   readonly providerEntryByInstanceId?: ReadonlyMap<string, SidebarProviderEntry> | undefined;
   readonly projectsById?: ReadonlyMap<ProjectId, Project> | undefined;
+  readonly quickAddProjects?: ReadonlyArray<Project> | undefined;
+  readonly quickAddProjectId?: ProjectId | null | undefined;
+  readonly onSelectQuickAddProject?: ((projectId: ProjectId) => void) | undefined;
   readonly openOnClick?: boolean | undefined;
   readonly canCreate: boolean;
   readonly canEdit: boolean;
   readonly canMove: boolean;
   readonly canDelete: boolean;
+  readonly canArchive?: boolean | undefined;
   readonly onCreate?: ((column: ProjectBoardColumn) => void) | undefined;
+  readonly onQuickAdd?:
+    | ((
+        column: ProjectBoardColumn,
+        parsed: ParsedProjectBoardQuickAdd,
+        projectId?: ProjectId,
+      ) => Promise<boolean>)
+    | undefined;
   readonly onEdit: (card: ProjectBoardCard) => void;
   readonly onMove: (card: ProjectBoardCard, column: ProjectBoardColumn) => void;
   readonly onDelete: (card: ProjectBoardCard) => void;
+  readonly onArchive?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onRestore?: ((card: ProjectBoardCard) => void) | undefined;
   readonly onStartThread?: ((card: ProjectBoardCard) => void) | undefined;
   readonly onMarkReviewed?: ((card: ProjectBoardCard) => void) | undefined;
   readonly onMarkDone?: ((card: ProjectBoardCard) => void) | undefined;
@@ -376,18 +850,32 @@ function ProjectBoardColumnSection(props: {
     column,
     columnLabel,
     cards,
+    activeCount,
+    isDraggingAny,
+    archivedDoneCount = 0,
+    showArchived = false,
+    onToggleShowArchived,
+    onArchiveAllDone,
+    searchQuery = "",
     threadsById,
     providerEntryByInstanceId,
     projectsById,
+    quickAddProjects,
+    quickAddProjectId,
+    onSelectQuickAddProject,
     openOnClick = false,
     canCreate,
     canEdit,
     canMove,
     canDelete,
+    canArchive = false,
     onCreate,
+    onQuickAdd,
     onEdit,
     onMove,
     onDelete,
+    onArchive,
+    onRestore,
     onStartThread,
     onMarkReviewed,
     onMarkDone,
@@ -398,11 +886,50 @@ function ProjectBoardColumnSection(props: {
     disabled: !canMove,
   });
 
+  const [prevCards, setPrevCards] = useState(cards);
+  const [prevSearchQuery, setPrevSearchQuery] = useState(searchQuery);
+  const [exitingCards, setExitingCards] = useState<ReadonlyArray<ProjectBoardCard>>([]);
+
+  if (cards !== prevCards || searchQuery !== prevSearchQuery) {
+    const searchChanged = searchQuery !== prevSearchQuery;
+    setPrevCards(cards);
+    setPrevSearchQuery(searchQuery);
+    if (isDraggingAny || searchChanged || prefersReducedMotion()) {
+      if (exitingCards.length > 0) setExitingCards([]);
+    } else {
+      const nextIds = new Set(cards.map((card) => card.id));
+      const newlyRemoved = prevCards.filter((card) => !nextIds.has(card.id));
+      if (newlyRemoved.length > 0) {
+        const newlyRemovedIds = new Set(newlyRemoved.map((card) => card.id));
+        setExitingCards((current) => [
+          ...current.filter((card) => !nextIds.has(card.id) && !newlyRemovedIds.has(card.id)),
+          ...newlyRemoved,
+        ]);
+      } else if (exitingCards.some((card) => nextIds.has(card.id))) {
+        setExitingCards((current) => current.filter((card) => !nextIds.has(card.id)));
+      }
+    }
+  }
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- removes exiting cards after the 150ms CSS exit animation completes
+  useEffect(() => {
+    if (exitingCards.length === 0) return;
+    const timer = window.setTimeout(() => {
+      setExitingCards([]);
+    }, 160);
+    return () => window.clearTimeout(timer);
+  }, [exitingCards]);
+
+  const showArchivedLabel = showArchived
+    ? gt`Hide archived (${{ count: archivedDoneCount }})`
+    : gt`Show archived (${{ count: archivedDoneCount }})`;
+
   return (
     <section
       ref={setNodeRef}
       aria-label={columnLabel}
       data-testid={`project-board-column-${column}`}
+      data-board-column={column}
       className={cn(
         "flex min-h-0 flex-col rounded-xl border border-border/60 bg-muted/25",
         isOver && "border-ring/60 bg-muted/40",
@@ -411,21 +938,94 @@ function ProjectBoardColumnSection(props: {
       <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <h2 className="truncate text-sm font-medium text-foreground">{columnLabel}</h2>
-          <Badge variant="secondary" size="sm">
-            {cards.length}
+          <Badge variant="secondary" size="sm" data-testid={`project-board-column-count-${column}`}>
+            <span className="tabular-nums">{activeCount}</span>
           </Badge>
         </div>
-        {canCreate && onCreate !== undefined ? (
-          <Button
-            size="icon-xs"
-            variant="ghost-muted"
-            aria-label={gt`Add card to ${{ column: columnLabel }}`}
-            onClick={() => onCreate(column)}
-          >
-            <PlusIcon aria-hidden />
-          </Button>
-        ) : null}
+        <div className="flex shrink-0 items-center gap-1">
+          {column === "done" && archivedDoneCount > 0 && onToggleShowArchived !== undefined ? (
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  aria-label={showArchivedLabel}
+                  aria-pressed={showArchived}
+                  data-testid="project-board-toggle-archived"
+                  onClick={onToggleShowArchived}
+                />
+              }
+              label={showArchivedLabel}
+            >
+              <ArchiveIcon aria-hidden />
+              <span className="tabular-nums">
+                {showArchived ? (
+                  <T>
+                    Hide archived (<Var>{archivedDoneCount}</Var>)
+                  </T>
+                ) : (
+                  <T>
+                    Show archived (<Var>{archivedDoneCount}</Var>)
+                  </T>
+                )}
+              </span>
+            </SharedTooltipTrigger>
+          ) : null}
+          {column === "done" && canArchive && activeCount > 0 && onArchiveAllDone !== undefined ? (
+            <Menu>
+              <SharedTooltipTrigger
+                render={
+                  <MenuTrigger
+                    render={
+                      <Button
+                        size="icon-xs"
+                        variant="ghost-muted"
+                        aria-label={gt`Done column actions`}
+                        data-testid="project-board-done-actions"
+                      />
+                    }
+                  />
+                }
+                label={gt`Column actions`}
+              >
+                <MoreHorizontalIcon aria-hidden />
+              </SharedTooltipTrigger>
+              <MenuPopup align="end">
+                <MenuItem onClick={onArchiveAllDone}>
+                  <ArchiveIcon aria-hidden />
+                  <T>Archive all done</T>
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
+          ) : null}
+          {canCreate && onCreate !== undefined ? (
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={gt`Add card to ${{ column: columnLabel }}`}
+                  onClick={() => onCreate(column)}
+                />
+              }
+              label={gt`Add card to ${{ column: columnLabel }}`}
+            >
+              <PlusIcon aria-hidden />
+            </SharedTooltipTrigger>
+          ) : null}
+        </div>
       </div>
+
+      {canCreate && onQuickAdd !== undefined ? (
+        <BoardQuickAdd
+          column={column}
+          columnLabel={columnLabel}
+          onQuickAdd={onQuickAdd}
+          projects={quickAddProjects}
+          selectedProjectId={quickAddProjectId}
+          onSelectProject={onSelectQuickAddProject}
+        />
+      ) : null}
 
       <ScrollArea className="min-h-0 flex-1">
         <SortableContext
@@ -433,7 +1033,7 @@ function ProjectBoardColumnSection(props: {
           strategy={verticalListSortingStrategy}
         >
           <div className="flex min-h-16 flex-col gap-2.5 px-3 pb-3">
-            {cards.length === 0 ? (
+            {cards.length === 0 && exitingCards.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border/70 px-3 py-6 text-center">
                 <p className="text-xs text-muted-foreground">
                   <T>No cards</T>
@@ -446,26 +1046,51 @@ function ProjectBoardColumnSection(props: {
                 ) : null}
               </div>
             ) : (
-              cards.map((card) => (
-                <ProjectBoardCardItem
-                  key={card.id}
-                  environmentId={environmentId}
-                  card={card}
-                  linkedThread={card.threadId ? (threadsById.get(card.threadId) ?? null) : null}
-                  providerEntryByInstanceId={providerEntryByInstanceId}
-                  project={projectsById ? (projectsById.get(card.projectId) ?? null) : null}
-                  openOnClick={openOnClick}
-                  canEdit={canEdit}
-                  canMove={canMove}
-                  canDelete={canDelete}
-                  onEdit={onEdit}
-                  onMove={onMove}
-                  onDelete={onDelete}
-                  onStartThread={onStartThread}
-                  onMarkReviewed={onMarkReviewed}
-                  onMarkDone={onMarkDone}
-                />
-              ))
+              <>
+                {cards.map((card) => (
+                  <ProjectBoardCardItem
+                    key={card.id}
+                    environmentId={environmentId}
+                    card={card}
+                    linkedThread={card.threadId ? (threadsById.get(card.threadId) ?? null) : null}
+                    providerEntryByInstanceId={providerEntryByInstanceId}
+                    project={projectsById ? (projectsById.get(card.projectId) ?? null) : null}
+                    openOnClick={openOnClick}
+                    searchQuery={searchQuery}
+                    isArchived={isProjectBoardCardArchived(card)}
+                    canEdit={canEdit}
+                    canMove={canMove}
+                    canDelete={canDelete}
+                    canArchive={canArchive}
+                    onEdit={onEdit}
+                    onMove={onMove}
+                    onDelete={onDelete}
+                    onArchive={onArchive}
+                    onRestore={onRestore}
+                    onStartThread={onStartThread}
+                    onMarkReviewed={onMarkReviewed}
+                    onMarkDone={onMarkDone}
+                  />
+                ))}
+                {exitingCards.map((card) => (
+                  <ProjectBoardExitingCard
+                    key={`exiting:${card.id}`}
+                    environmentId={environmentId}
+                    card={card}
+                    linkedThread={card.threadId ? (threadsById.get(card.threadId) ?? null) : null}
+                    providerEntryByInstanceId={providerEntryByInstanceId}
+                    project={projectsById ? (projectsById.get(card.projectId) ?? null) : null}
+                    searchQuery={searchQuery}
+                    isArchived={isProjectBoardCardArchived(card)}
+                    canEdit={false}
+                    canMove={false}
+                    canDelete={false}
+                    onEdit={onEdit}
+                    onMove={onMove}
+                    onDelete={onDelete}
+                  />
+                ))}
+              </>
             )}
           </div>
         </SortableContext>
@@ -474,18 +1099,40 @@ function ProjectBoardColumnSection(props: {
   );
 }
 
+const BOARD_KEYBOARD_CODES = {
+  start: ["Space"],
+  cancel: ["Escape"],
+  end: ["Space", "Enter"],
+};
+
 export function ProjectBoardColumnsView(props: {
   readonly environmentId: EnvironmentId;
   readonly committedCards: ReadonlyArray<ProjectBoardCard>;
+  readonly archivedDoneCount?: number | undefined;
+  readonly showArchived?: boolean | undefined;
+  readonly onToggleShowArchived?: (() => void) | undefined;
+  readonly onArchiveAllDone?: (() => void) | undefined;
+  readonly searchQuery?: string | undefined;
   readonly threadsById: ReadonlyMap<ThreadId, ProjectBoardLinkedThread>;
   readonly providerEntryByInstanceId?: ReadonlyMap<string, SidebarProviderEntry> | undefined;
   readonly projectsById?: ReadonlyMap<ProjectId, Project> | undefined;
+  readonly quickAddProjects?: ReadonlyArray<Project> | undefined;
+  readonly quickAddProjectId?: ProjectId | null | undefined;
+  readonly onSelectQuickAddProject?: ((projectId: ProjectId) => void) | undefined;
   readonly openOnClick?: boolean | undefined;
   readonly canCreate: boolean;
   readonly canEdit: boolean;
   readonly canMove: boolean;
   readonly canDelete: boolean;
+  readonly canArchive?: boolean | undefined;
   readonly onCreate?: ((column: ProjectBoardColumn) => void) | undefined;
+  readonly onQuickAdd?:
+    | ((
+        column: ProjectBoardColumn,
+        parsed: ParsedProjectBoardQuickAdd,
+        projectId?: ProjectId,
+      ) => Promise<boolean>)
+    | undefined;
   readonly onEdit: (card: ProjectBoardCard) => void;
   readonly onMove: (card: ProjectBoardCard, column: ProjectBoardColumn) => void;
   readonly onDropCard: (
@@ -494,6 +1141,8 @@ export function ProjectBoardColumnsView(props: {
     displayCards: ReadonlyArray<ProjectBoardCard>,
   ) => void;
   readonly onDelete: (card: ProjectBoardCard) => void;
+  readonly onArchive?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onRestore?: ((card: ProjectBoardCard) => void) | undefined;
   readonly onStartThread?: ((card: ProjectBoardCard) => void) | undefined;
   readonly onMarkReviewed?: ((card: ProjectBoardCard) => void) | undefined;
   readonly onMarkDone?: ((card: ProjectBoardCard) => void) | undefined;
@@ -503,19 +1152,31 @@ export function ProjectBoardColumnsView(props: {
   const {
     environmentId,
     committedCards,
+    archivedDoneCount = 0,
+    showArchived = false,
+    onToggleShowArchived,
+    onArchiveAllDone,
+    searchQuery = "",
     threadsById,
     providerEntryByInstanceId,
     projectsById,
+    quickAddProjects,
+    quickAddProjectId,
+    onSelectQuickAddProject,
     openOnClick = false,
     canCreate,
     canEdit,
     canMove,
     canDelete,
+    canArchive = false,
     onCreate,
+    onQuickAdd,
     onEdit,
     onMove,
     onDropCard,
     onDelete,
+    onArchive,
+    onRestore,
     onStartThread,
     onMarkReviewed,
     onMarkDone,
@@ -523,16 +1184,130 @@ export function ProjectBoardColumnsView(props: {
 
   const [activeCardId, setActiveCardId] = useState<ProjectBoardCardId | null>(null);
   const [dragPreview, setDragPreview] = useState<PendingProjectBoardMove | null>(null);
+  const columnsContainerRef = useRef<HTMLDivElement | null>(null);
+  const cardRectsRef = useRef<Map<string, DOMRect>>(new Map());
 
   const displayCards =
     dragPreview !== null ? applyProjectBoardMoves(committedCards, [dragPreview]) : committedCards;
   const activeCard =
     activeCardId !== null ? (displayCards.find((card) => card.id === activeCardId) ?? null) : null;
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- FLIP animates non-drag card reorders and cross-column moves via WAAPI
+  useLayoutEffect(() => {
+    const container = columnsContainerRef.current;
+    if (container === null) return;
+    const visibleIds = new Set(displayCards.map((card) => card.id));
+    const elements = container.querySelectorAll<HTMLElement>(
+      '[data-testid="project-board-card"][data-card-id]',
+    );
+    const nextRects = new Map<string, DOMRect>();
+    const animateMoves = activeCardId === null && !prefersReducedMotion();
+
+    for (const element of elements) {
+      const id = element.dataset.cardId;
+      if (!id || !visibleIds.has(ProjectBoardCardId.make(id))) continue;
+      const rect = element.getBoundingClientRect();
+      nextRects.set(id, rect);
+      if (!animateMoves || typeof element.animate !== "function") continue;
+      const previous = cardRectsRef.current.get(id);
+      if (previous === undefined) continue;
+      const dx = previous.left - rect.left;
+      const dy = previous.top - rect.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+      element.animate(
+        [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0, 0)" }],
+        { duration: 160, easing: "cubic-bezier(0.2, 0, 0, 1)" },
+      );
+    }
+
+    cardRectsRef.current = nextRects;
+  }, [displayCards, activeCardId]);
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+      keyboardCodes: BOARD_KEYBOARD_CODES,
+    }),
   );
+
+  function handleColumnsKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (
+      activeCardId !== null ||
+      event.defaultPrevented ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || target.dataset.testid !== "project-board-card") {
+      return;
+    }
+    const cardId = target.dataset.cardId;
+    if (!cardId) return;
+
+    if (event.key === "Enter") {
+      if (!canEdit) return;
+      const card = displayCards.find((item) => item.id === cardId);
+      if (card === undefined) return;
+      event.preventDefault();
+      onEdit(card);
+      return;
+    }
+
+    if (
+      event.key !== "ArrowUp" &&
+      event.key !== "ArrowDown" &&
+      event.key !== "ArrowLeft" &&
+      event.key !== "ArrowRight"
+    ) {
+      return;
+    }
+
+    const container = columnsContainerRef.current;
+    if (container === null) return;
+
+    const columnSections = PROJECT_BOARD_COLUMNS.map((column) => {
+      const section = container.querySelector<HTMLElement>(`[data-board-column="${column}"]`);
+      if (section === null) return [];
+      return [...section.querySelectorAll<HTMLElement>('[data-testid="project-board-card"]')];
+    });
+
+    let colIndex = -1;
+    let cardIndex = -1;
+    for (let c = 0; c < columnSections.length; c += 1) {
+      const idx = columnSections[c]!.indexOf(target);
+      if (idx !== -1) {
+        colIndex = c;
+        cardIndex = idx;
+        break;
+      }
+    }
+    if (colIndex === -1 || cardIndex === -1) return;
+
+    let nextTarget: HTMLElement | undefined;
+    if (event.key === "ArrowUp") {
+      nextTarget = columnSections[colIndex]![cardIndex - 1];
+    } else if (event.key === "ArrowDown") {
+      nextTarget = columnSections[colIndex]![cardIndex + 1];
+    } else {
+      const step = event.key === "ArrowLeft" ? -1 : 1;
+      for (let c = colIndex + step; c >= 0 && c < columnSections.length; c += step) {
+        const cardsInCol = columnSections[c]!;
+        if (cardsInCol.length > 0) {
+          nextTarget = cardsInCol[Math.min(cardIndex, cardsInCol.length - 1)];
+          break;
+        }
+      }
+    }
+
+    if (nextTarget !== undefined) {
+      event.preventDefault();
+      nextTarget.focus();
+    }
+  }
 
   function handleDragStart(event: DragStartEvent) {
     if (!canMove) return;
@@ -638,31 +1413,56 @@ export function ProjectBoardColumnsView(props: {
       onDragEnd={handleDragEnd}
       onDragCancel={handleDragCancel}
     >
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-5 sm:p-6 md:grid-cols-3 md:overflow-hidden">
-        {PROJECT_BOARD_COLUMNS.map((column) => (
-          <ProjectBoardColumnSection
-            key={column}
-            environmentId={environmentId}
-            column={column}
-            columnLabel={m(BOARD_COLUMN_LABELS[column])}
-            cards={displayCards.filter((card) => card.column === column)}
-            threadsById={threadsById}
-            providerEntryByInstanceId={providerEntryByInstanceId}
-            projectsById={projectsById}
-            openOnClick={openOnClick}
-            canCreate={canCreate}
-            canEdit={canEdit}
-            canMove={canMove}
-            canDelete={canDelete}
-            onCreate={onCreate}
-            onEdit={onEdit}
-            onMove={onMove}
-            onDelete={onDelete}
-            onStartThread={onStartThread}
-            onMarkReviewed={onMarkReviewed}
-            onMarkDone={onMarkDone}
-          />
-        ))}
+      <div
+        ref={columnsContainerRef}
+        onKeyDown={handleColumnsKeyDown}
+        className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-5 sm:p-6 md:grid-cols-3 md:overflow-hidden"
+      >
+        {PROJECT_BOARD_COLUMNS.map((column) => {
+          const columnCards = displayCards.filter((card) => card.column === column);
+          const activeCount = columnCards.reduce(
+            (total, card) => total + (isProjectBoardCardArchived(card) ? 0 : 1),
+            0,
+          );
+          return (
+            <ProjectBoardColumnSection
+              key={column}
+              environmentId={environmentId}
+              column={column}
+              columnLabel={m(BOARD_COLUMN_LABELS[column])}
+              cards={columnCards}
+              activeCount={activeCount}
+              isDraggingAny={activeCardId !== null}
+              archivedDoneCount={column === "done" ? archivedDoneCount : 0}
+              showArchived={column === "done" ? showArchived : false}
+              onToggleShowArchived={column === "done" ? onToggleShowArchived : undefined}
+              onArchiveAllDone={column === "done" ? onArchiveAllDone : undefined}
+              searchQuery={searchQuery}
+              threadsById={threadsById}
+              providerEntryByInstanceId={providerEntryByInstanceId}
+              projectsById={projectsById}
+              quickAddProjects={quickAddProjects}
+              quickAddProjectId={quickAddProjectId}
+              onSelectQuickAddProject={onSelectQuickAddProject}
+              openOnClick={openOnClick}
+              canCreate={canCreate}
+              canEdit={canEdit}
+              canMove={canMove}
+              canDelete={canDelete}
+              canArchive={canArchive}
+              onCreate={onCreate}
+              onQuickAdd={onQuickAdd}
+              onEdit={onEdit}
+              onMove={onMove}
+              onDelete={onDelete}
+              onArchive={onArchive}
+              onRestore={onRestore}
+              onStartThread={onStartThread}
+              onMarkReviewed={onMarkReviewed}
+              onMarkDone={onMarkDone}
+            />
+          );
+        })}
       </div>
       <DragOverlay dropAnimation={null}>
         {activeCard !== null ? (
@@ -720,6 +1520,50 @@ export function ProjectBoardDeleteDialog(props: {
           </AlertDialogClose>
           <Button type="button" variant="destructive" disabled={pending} onClick={onConfirm}>
             <T>Delete</T>
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  );
+}
+
+export function ProjectBoardArchiveAllDialog(props: {
+  readonly count: number;
+  readonly open: boolean;
+  readonly pending: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onConfirm: () => void;
+}) {
+  const gt = useGT();
+  const { count, open, pending, onOpenChange, onConfirm } = props;
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !pending) onOpenChange(nextOpen);
+      }}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {gt`${plural(
+              { count },
+              {
+                one: part`Archive ${{ count }} card?`,
+                other: part`Archive ${{ count }} cards?`,
+              },
+            )}`}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            <T>Archived cards are hidden from Done by default and can be restored at any time.</T>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button type="button" variant="outline" disabled={pending} />}>
+            <T>Cancel</T>
+          </AlertDialogClose>
+          <Button type="button" disabled={pending} onClick={onConfirm}>
+            <T context="board card action, archive done card">Archive</T>
           </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>

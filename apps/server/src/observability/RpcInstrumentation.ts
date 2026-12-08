@@ -192,6 +192,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.projectBoardMoveCardToProject]: "project-board",
   [WS_METHODS.projectBoardLinkStartedThread]: "project-board",
   [WS_METHODS.projectBoardDeleteCard]: "project-board",
+  [WS_METHODS.projectBoardEditChecklist]: "project-board",
+  [WS_METHODS.projectBoardSetArchived]: "project-board",
   [WS_METHODS.sourceControlLookupRepository]: "source-control",
   [WS_METHODS.sourceControlCloneRepository]: "source-control",
   [WS_METHODS.sourceControlPublishRepository]: "source-control",

@@ -2756,3 +2756,40 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+@keyframes board-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes board-card-exit {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.board-card-enter {
+  animation: board-card-enter 150ms ease-out;
+}
+
+.board-card-exit {
+  animation: board-card-exit 150ms ease-in forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-card-enter,
+  .board-card-exit {
+    animation: none;
+  }
+}

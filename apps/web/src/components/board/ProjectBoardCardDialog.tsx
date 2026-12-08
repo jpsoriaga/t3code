@@ -1,12 +1,15 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
+  applyProjectBoardChecklistEdit,
   PROJECT_BOARD_CARD_MAX_LABELS,
   PROJECT_BOARD_CARD_NOTES_MAX_LENGTH,
   PROJECT_BOARD_CARD_PROMPT_MAX_LENGTH,
   PROJECT_BOARD_CARD_TITLE_MAX_LENGTH,
   PROJECT_BOARD_LABEL_MAX_LENGTH,
   PROJECT_BOARD_PRIORITIES,
+  type EnvironmentId,
   type ProjectBoardCard,
+  type ProjectBoardChecklist,
   type ProjectBoardColumn,
   type ProjectBoardPriority,
   type ProjectId,
@@ -16,6 +19,7 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { XIcon } from "lucide-react";
 import { useState, type FormEvent, type KeyboardEvent } from "react";
 
+import ChatMarkdown from "~/components/ChatMarkdown";
 import { Button } from "~/components/ui/button";
 import {
   Combobox,
@@ -43,11 +47,14 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { Textarea } from "~/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
 import type { Project } from "~/types";
+import { BoardChecklistEditor } from "./BoardChecklist";
 import { BOARD_COLUMN_LABELS, BOARD_PRIORITY_LABELS } from "./boardColumns";
 import { labelColorClass } from "./boardLabels";
 import type { ProjectBoardLinkedThread } from "./ProjectBoardCardItem";
+import { useEditBoardChecklist } from "./ProjectBoardShared";
 
 interface ThreadOption {
   readonly id: ThreadId | null;
@@ -66,6 +73,8 @@ export interface ProjectBoardCardDraft {
   readonly threadId: ThreadId | null;
   readonly priority: ProjectBoardPriority;
   readonly labels: ReadonlyArray<string>;
+  /** A new card's checklist; an existing card's checklist saves as it is edited. */
+  readonly checklist: ReadonlyArray<{ readonly text: string; readonly done: boolean }>;
   readonly projectId?: ProjectId;
 }
 
@@ -79,6 +88,9 @@ function appendLabel(current: ReadonlyArray<string>, raw: string): ReadonlyArray
 }
 
 export function ProjectBoardCardDialog(props: {
+  readonly environmentId: EnvironmentId;
+  /** The edited card as the board shows it now, so checklist changes appear while open. */
+  readonly liveCard?: ProjectBoardCard | null;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly mode: "create" | "edit";
@@ -96,6 +108,8 @@ export function ProjectBoardCardDialog(props: {
   const gt = useGT();
   const m = useMessages();
   const {
+    environmentId,
+    liveCard = null,
     open,
     onOpenChange,
     mode,
@@ -117,10 +131,15 @@ export function ProjectBoardCardDialog(props: {
 
   const [title, setTitle] = useState(card?.title ?? "");
   const [notes, setNotes] = useState(card?.notes ?? "");
+  const [notesTab, setNotesTab] = useState<"edit" | "preview">("edit");
   const [prompt, setPrompt] = useState(card?.prompt ?? "");
   const [priority, setPriority] = useState<ProjectBoardPriority>(card?.priority ?? "none");
   const [labels, setLabels] = useState<ReadonlyArray<string>>(card?.labels ?? []);
   const [labelInput, setLabelInput] = useState("");
+  const [newChecklist, setNewChecklist] = useState<ProjectBoardChecklist>([]);
+  const editChecklist = useEditBoardChecklist(environmentId);
+  const editedCard = liveCard ?? card;
+  const checklist = mode === "edit" && editedCard !== null ? editedCard.checklist : newChecklist;
   const [selectedThreadId, setSelectedThreadId] = useState<ThreadId | null>(card?.threadId ?? null);
   const [selectedProjectId, setSelectedProjectId] = useState<ProjectId | null>(
     card?.projectId ??
@@ -231,6 +250,7 @@ export function ProjectBoardCardDialog(props: {
       threadId: projectChanged ? null : selectedThreadId,
       priority,
       labels: finalLabels,
+      checklist: newChecklist.map((item) => ({ text: item.text, done: item.done })),
       ...(selectedProjectId !== null ? { projectId: selectedProjectId } : {}),
     });
     if (saved) {
@@ -278,22 +298,73 @@ export function ProjectBoardCardDialog(props: {
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <label
-                  htmlFor="project-board-card-notes"
-                  className="text-xs font-medium text-foreground"
-                >
-                  <T>Notes</T>
-                </label>
-                <Textarea
-                  id="project-board-card-notes"
-                  value={notes}
-                  onChange={(event) => setNotes(event.target.value)}
-                  maxLength={PROJECT_BOARD_CARD_NOTES_MAX_LENGTH}
-                  placeholder={gt`Optional details or context`}
-                  rows={4}
-                  disabled={submitting}
-                />
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="project-board-card-notes"
+                    className="text-xs font-medium text-foreground"
+                  >
+                    <T>Notes</T>
+                  </label>
+                  <ToggleGroup
+                    value={[notesTab]}
+                    onValueChange={(values) => {
+                      const next = values[0];
+                      if (next === "edit" || next === "preview") {
+                        setNotesTab(next);
+                      }
+                    }}
+                    aria-label={gt`Notes view`}
+                  >
+                    <ToggleGroupItem value="edit" data-testid="project-board-notes-edit-tab">
+                      <T context="markdown notes view mode">Edit</T>
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="preview" data-testid="project-board-notes-preview-tab">
+                      <T context="markdown notes view mode">Preview</T>
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                </div>
+                {notesTab === "edit" ? (
+                  <Textarea
+                    id="project-board-card-notes"
+                    value={notes}
+                    onChange={(event) => setNotes(event.target.value)}
+                    maxLength={PROJECT_BOARD_CARD_NOTES_MAX_LENGTH}
+                    placeholder={gt`Optional details or context`}
+                    rows={4}
+                    disabled={submitting}
+                  />
+                ) : (
+                  <div
+                    data-testid="project-board-notes-preview"
+                    className="min-h-24 rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground"
+                  >
+                    {notes.trim() ? (
+                      <ChatMarkdown
+                        text={notes}
+                        cwd={undefined}
+                        environmentId={environmentId}
+                        className="text-sm"
+                      />
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        <T>Nothing to preview</T>
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
+
+              <BoardChecklistEditor
+                items={checklist}
+                disabled={submitting}
+                onEdit={(change) => {
+                  if (mode === "edit" && editedCard !== null) {
+                    void editChecklist(editedCard, change);
+                  } else {
+                    setNewChecklist((current) => applyProjectBoardChecklistEdit(current, change));
+                  }
+                }}
+              />
 
               <div className="flex flex-col gap-1.5">
                 <label

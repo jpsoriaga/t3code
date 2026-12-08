@@ -92,12 +92,18 @@ vi.mock("~/state/projectBoard", async () => {
   const { Atom: EffectAtom } = await import("effect/reactivity");
   const allow = EffectAtom.make(true);
   const createCard = { permissionAtom: () => allow };
+  const emptyChecklistEdits = EffectAtom.make([]);
+  const emptyArchiveEdits = EffectAtom.make([]);
   mockState.createCardToken = createCard;
   return {
     projectBoardEnvironment: {
       allCards: () => ({}),
       pendingMoves: () => mockState.pendingMovesAtom,
       pendingProjectMoves: () => mockState.pendingProjectMovesAtom,
+      pendingChecklistEdits: () => emptyChecklistEdits,
+      pendingArchiveEdits: () => emptyArchiveEdits,
+      editChecklist: { permissionAtom: () => allow },
+      setArchived: { permissionAtom: () => allow },
       createCard,
       updateCard: { permissionAtom: () => allow },
       moveCard: { permissionAtom: () => allow },
@@ -114,6 +120,21 @@ vi.mock("~/state/use-atom-command", () => ({
       ? mockState.createCard
       : vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
 }));
+
+vi.mock("~/state/server", async (importOriginal) => {
+  const [actual, { Atom: EffectAtom }, { compileResolvedKeybindingsConfig, DEFAULT_KEYBINDINGS }] =
+    await Promise.all([
+      importOriginal<typeof import("~/state/server")>(),
+      import("effect/reactivity"),
+      import("@t3tools/shared/keybindings"),
+    ]);
+  return {
+    ...actual,
+    primaryServerKeybindingsAtom: EffectAtom.make(
+      compileResolvedKeybindingsConfig(DEFAULT_KEYBINDINGS),
+    ),
+  };
+});
 
 function makeCard(
   id: string,
@@ -135,6 +156,9 @@ function makeCard(
     threadId: null,
     priority: "none",
     labels,
+    checklist: [],
+    doneAt: null,
+    archivedAt: null,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
   };
@@ -143,7 +167,8 @@ function makeCard(
 function setup(cards: ReadonlyArray<ProjectBoardCard>) {
   window.localStorage.removeItem(`t3code:board-project-filter:${ENVIRONMENT_ID}`);
   window.localStorage.removeItem(`t3code:board-label-filter:${ENVIRONMENT_ID}`);
-  window.localStorage.removeItem("t3code:board-all-projects-last-project:v1");
+  window.localStorage.removeItem(`t3code:board-show-archived:${ENVIRONMENT_ID}`);
+  window.localStorage.removeItem(`t3code:board-all-projects-last-project:v1:${ENVIRONMENT_ID}`);
   mockState.cards = cards;
   mockState.createCard.mockClear();
   mockState.pendingMovesAtom = Atom.make<ReadonlyArray<PendingProjectBoardMove>>([]);
@@ -240,8 +265,60 @@ describe("AllProjectsBoardPage", () => {
           threadId: null,
           priority: "none",
           labels: [],
+          checklist: [],
         },
       });
     });
+  });
+
+  it("quick adds using the last-used project and lets the switcher change it", async () => {
+    using fixture = setup([makeCard("a", "Alpha UI", PROJECT_A, "todo")]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <AllProjectsBoardPage environmentId={ENVIRONMENT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}` },
+    );
+
+    await screen.getByTestId("project-board-quick-add-project-todo").click();
+    await page.getByRole("menuitem", { name: "Beta Service" }).click();
+
+    const quickAdd = screen.getByTestId("project-board-quick-add-todo");
+    await userEvent.click(quickAdd);
+    await userEvent.type(quickAdd, "Wire metrics !med #ops{Enter}");
+
+    await vi.waitFor(() => {
+      expect(mockState.createCard).toHaveBeenCalledWith({
+        environmentId: ENVIRONMENT_ID,
+        input: {
+          projectId: PROJECT_B,
+          column: "todo",
+          title: "Wire metrics",
+          priority: "medium",
+          labels: ["ops"],
+        },
+      });
+    });
+  });
+
+  it("renders a welcoming empty state with Add your first card and N shortcut hint", async () => {
+    using fixture = setup([]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <AllProjectsBoardPage environmentId={ENVIRONMENT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}` },
+    );
+
+    await expect.element(screen.getByTestId("all-boards-empty")).toBeVisible();
+    await expect.element(screen.getByText("Plan work across every project")).toBeVisible();
+    await screen.getByRole("button", { name: "Add your first card" }).click();
+    await expect.element(page.getByRole("dialog")).toBeVisible();
   });
 });

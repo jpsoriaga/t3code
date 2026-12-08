@@ -7172,6 +7172,7 @@
   "6e63446be265174c": "Otwórz zgłoszenia",
   "5f8b58f09ec0e44f": "Otwórz wszystkie tablice",
   "2e36dabba90ee918": "Otwórz tablicę projektu",
+  "e30223dcac690374": "Kopiuj tablicę jako Markdown",
   "b866e1959757991e": "Dodaj bieżący wątek do tablicy",
   "c239ef746faef305": "Użyj T3 Code w innej aplikacji (MCP)",
   "c4a57796810f295b": "Otwórz przepływy pracy",
@@ -10044,12 +10045,43 @@
   "5c78ae20b9d5aedf": "Dodaj kartę",
   "1d716405b9369793": "Nie udało się załadować tablicy",
   "9bbecec926c3b695": "Ponów",
-  "f798950d48d715f9": "Brak kart",
-  "acfee8bd9d35bbfd": "Karty ze wszystkich projektów w tym środowisku pojawią się tutaj.",
+  "fed71aaee2c0bf20": "Planuj pracę we wszystkich projektach",
+  "f93415374cbd77da": "Utrzymuj nadchodzące zadania, aktywne wątki i ukończoną pracę uporządkowane na jednej tablicy dla wszystkich projektów.",
+  "58cc938082d9abb4": "Dodaj pierwszą kartę",
+  "e8d4a16210d4353d": [
+    "Naciśnij ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " w dowolnym momencie, aby dodać kartę"
+  ],
+  "35db30209f0a16c4": "Brak pasujących kart",
+  "f7b16658a12922b5": [
+    "Żadna karta nie pasuje do „",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "”."
+  ],
+  "3e2e4940c7332c07": "Wyczyść wyszukiwanie",
+  "2b4abac8c238d579": ["Ukończono ", ["done"], " z ", ["total"], " punktów listy kontrolnej"],
+  "44156327e6ab9644": ["Zmień kolejność: ", ["item"], ", punkt ", ["position"], " z ", ["count"]],
+  "ac34145a6ebbb889": "Przeciągnij, aby zmienić kolejność (Alt+↑/↓)",
+  "2d3b866134b0b05a": ["Oznacz ", ["item"], " jako nieukończone"],
+  "c4a4d246061aac8f": ["Oznacz ", ["item"], " jako ukończone"],
+  "e71c2a2cff53ddaf": "Punkt listy kontrolnej",
+  "7a24561a4253658a": ["Usuń ", ["item"]],
+  "3b87611fd0930906": "Usuń punkt",
+  "a15400cffaff812f": "Maksymalnie 100 punktów",
+  "17749adcfb3f63fc": "Dodaj punkt lub wklej listę kontrolną w Markdown",
+  "91e6f9f4975bde0c": "Lista kontrolna",
   "64c09a5c6bbba369": "Brak wątku",
   "31a015355ca74dc7": "Wątek niedostępny",
   "f00d7aef855de9f8": [["title"], " (zarchiwizowany)"],
   "e0fee468937fdb90": "Co trzeba zrobić?",
+  "e88903212b18f640": "Widok notatek",
   "4a237283f0ff41e7": "Opcjonalne szczegóły lub kontekst",
   "3ca896dc7d505417": "Pierwsza wiadomość wysyłana przez wątek uruchomiony z tej karty",
   "a4627c1533e29c7d": "Priorytet",
@@ -10067,6 +10099,9 @@
   "1bc7a3f48ce7a85b": "Edytuj kartę",
   "3ac8ed47fe50bd34": "Tytuł",
   "2f4ef70d15027bb0": "Notatki",
+  "ce9139e2f606148d": "Edytuj",
+  "74f07bd776483de7": "Podgląd",
+  "7098516868badff7": "Brak treści do podglądu",
   "3c6e7b02cb4c62de": "Prompt",
   "db89367b182189de": "Priorytet",
   "166e4903e8ae7b37": "Etykiety",
@@ -10089,6 +10124,9 @@
   "281abb40310e90ac": "Oczekuje na dane",
   "7486307de17363eb": "Błąd",
   "83d6fe90e4598809": ["Akcje karty dla ", ["title"]],
+  "81a8067b4922e7f8": "Akcje karty",
+  "dd69be55ab88a9c5": ["Przywróć kartę ", ["title"]],
+  "0bed7e7bf9353d57": "Przywróć",
   "3ab9e37b9411f0dc": "Oznacz jako przejrzane",
   "a881f20ee1d07f09": "Oznacz jako gotowe",
   "5f40059a9d7e2d68": "Gotowe",
@@ -10102,7 +10140,17 @@
   "7943a27613e9c822": "Kopiuj prompt",
   "f5b66c481aa3e4df": "Edytuj",
   "78253300f9f94d2b": "Przenieś do",
+  "bd4321b10d3f32c6": "Archiwizuj",
+  "417921fe20125612": "Przywróć",
   "aba29e77e52bca46": "Usuń",
+  "203d0de633037820": [
+    "Lista kontrolna: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "1d72cc9cf08ab0d4": "Zarchiwizowana",
   "739ddc8af3f10901": "Gotowe do przeglądu",
   "23a8bc6d282c6b72": [
     "zaktualizowano ",
@@ -10113,10 +10161,57 @@
   ],
   "4fc9e27415880cc4": "Tablica",
   "9eda62107551fc6d": "Wszystkie projekty",
+  "f798950d48d715f9": "Brak kart",
   "aa13605b98ce4582": "Śledź oczekujące zadania dla tego projektu.",
   "46a23a5e6669798b": "Nie udało się zaktualizować karty",
   "f6ce90371707494d": "Nie udało się zaktualizować karty.",
+  "f0c853960ababaca": "Nie udało się zaktualizować listy kontrolnej",
   "cc1db013c74c5606": "Nie udało się oznaczyć karty jako przejrzanej",
+  "953ff52618287d31": "Nie udało się zarchiwizować karty",
+  "82637879006d51b3": "Nie udało się przywrócić karty",
+  "9b87e360f7924876": "Archiwizacja karty nie powiodła się.",
+  "20bece934ce06cdc": "Przywrócenie karty nie powiodło się.",
+  "6f56f420b9df5049": "Nie udało się zarchiwizować wszystkich kart",
+  "75d364ac6d2ffb08": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Nie udało się zarchiwizować ", ["count"], " karty."],
+        "few": ["Nie udało się zarchiwizować ", ["count"], " kart."],
+        "many": ["Nie udało się zarchiwizować ", ["count"], " kart."],
+        "other": ["Nie udało się zarchiwizować ", ["count"], " kart."]
+      }
+    ]
+  ],
+  "62bbcf240ad783b2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zarchiwizowano ", ["count"], " kartę"],
+        "few": ["Zarchiwizowano ", ["count"], " karty"],
+        "many": ["Zarchiwizowano ", ["count"], " kart"],
+        "other": ["Zarchiwizowano ", ["count"], " kart"]
+      }
+    ]
+  ],
+  "d917512a87e8458d": "Skopiowano tablicę jako Markdown",
+  "f19b7e5e9baceb57": "Nie udało się skopiować tablicy",
+  "161f5cfcefb404fe": "działa",
+  "8323d0e8b0881219": "oczekuje na dane",
+  "b82c278beeaab681": "błąd",
+  "61705a725a36e38c": "bezczynny",
+  "43fc09715da6665b": "Brak kart",
+  "7b6fa2d25194b43a": ["lista ", ["done"], "/", ["total"]],
+  "918750c730b4cb95": ["wątek: ", ["title"], " · ", ["status"]],
+  "9e259392c649c774": ["wątek: ", ["title"]],
+  "c16428509d6110d8": "Szukaj kart",
+  "7396d44bd1e6a2d7": "Wyczyść wyszukiwanie",
+  "e958b816eb430933": "Dodaj kartę…",
+  "e195b15ac0be5ed8": ["Szybko dodaj kartę do ", ["column"]],
+  "4bdd69d2b43552e3": ["Projekt szybkiego dodawania: ", ["project"]],
+  "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
   "e04dc7ddd1312199": [
     [
       "count",
@@ -10129,6 +10224,10 @@
       }
     ]
   ],
+  "5ced38e8849eda2d": ["Ukryj zarchiwizowane (", ["count"], ")"],
+  "6ddd6cfe9ceba5cc": ["Pokaż zarchiwizowane (", ["count"], ")"],
+  "993710fc0662fbaf": "Akcje kolumny Gotowe",
+  "d7bec284d1d474b5": "Akcje kolumny",
   "6cb18c6792a92084": ["Dodaj kartę do ", ["column"]],
   "59467bce3c2d771e": ["Podniesiono kartę ", ["title"]],
   "cd87b569264f704f": "Podniesiono kartę",
@@ -10136,7 +10235,36 @@
   "95ed4c510a39660f": ["Upuszczono kartę ", ["title"], " w kolumnie ", ["column"]],
   "ba698c70f3a9862b": ["Anulowano przeciąganie karty ", ["title"]],
   "bb4d4b4bf6689dee": "Anulowano przeciąganie",
+  "2d28a736bf8f588b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zarchiwizować ", ["count"], " kartę?"],
+        "few": ["Zarchiwizować ", ["count"], " karty?"],
+        "many": ["Zarchiwizować ", ["count"], " kart?"],
+        "other": ["Zarchiwizować ", ["count"], " kart?"]
+      }
+    ]
+  ],
   "3fe9728594a7340c": "Wyczyść filtry",
+  "325f8edb75816618": [
+    "Ukryj zarchiwizowane (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "49f0502f7e5a34a8": [
+    "Pokaż zarchiwizowane (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "10faea79eda70858": "Archiwizuj wszystkie ukończone",
   "250b67409d9e9312": "Brak kart",
   "e81eb41c412d4281": "Usunąć kartę?",
   "c53670cf2da0fa72": [
@@ -10147,6 +10275,7 @@
     },
     " z tablicy."
   ],
+  "c71187ff8cff5f6d": "Zarchiwizowane karty są domyślnie ukryte w kolumnie Gotowe i można je w dowolnym momencie przywrócić.",
   "c854116a8e353184": [
     [
       "count",
@@ -15534,7 +15663,6 @@
     "”"
   ],
   "335f16c766b675f9": "Przeszukano hosty. Spróbuj mniejszej liczby słów albo wyszukaj po numerze, autorze lub gałęzi.",
-  "3e2e4940c7332c07": "Wyczyść wyszukiwanie",
   "904ba7dd648e09c0": "Wszystkie",
   "497c9e51db9e4bce": "Tylko wersje robocze",
   "2d1a5f9429b12bf0": "Ukryj wersje robocze",
@@ -18710,6 +18838,7 @@
   "e18fd44f484b3828": "Podgląd: Przejdź do adresu URL",
   "12d674360d35e41c": "Podgląd: Znajdź na stronie",
   "7a7c430a8f34e681": "Tablica: Nowa karta",
+  "ca32352f108bd81a": "Tablica: Szukaj",
   "1ff0e38c0910f5b9": ["Wątek: Przejdź do: ", ["n"]],
   "e4578896f73e2944": ["Selektor modeli: Przejdź do: ", ["n"]],
   "c173c8bbc749f2b9": ["Uruchom skrypt: ", ["name"]],

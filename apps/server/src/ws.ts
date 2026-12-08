@@ -3359,6 +3359,8 @@ export const layerWsRpc = (
         [WS_METHODS.projectBoardLinkStartedThread]: (input) =>
           projectBoard.linkStartedThread(input),
         [WS_METHODS.projectBoardDeleteCard]: (input) => projectBoard.deleteCard(input),
+        [WS_METHODS.projectBoardEditChecklist]: (input) => projectBoard.editChecklist(input),
+        [WS_METHODS.projectBoardSetArchived]: (input) => projectBoard.setArchived(input),
         [WS_METHODS.workspaceLayoutCommands]: (input) =>
           taskFolders.layoutCommands(input.projectId),
         // The one place an approval is recorded: a person's client session, behind the scope.

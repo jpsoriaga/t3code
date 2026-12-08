@@ -1,17 +1,30 @@
 import {
+  applyProjectBoardChecklistEdit,
+  PROJECT_BOARD_AUTO_ARCHIVE_DAYS,
+  PROJECT_BOARD_CARD_MAX_CHECKLIST_ITEMS,
+  PROJECT_BOARD_CARD_MAX_LABELS,
+  PROJECT_BOARD_CARD_TITLE_MAX_LENGTH,
+  PROJECT_BOARD_CHECKLIST_ITEM_MAX_LENGTH,
   PROJECT_BOARD_COLUMNS,
+  PROJECT_BOARD_LABEL_MAX_LENGTH,
   WS_METHODS,
   type EnvironmentId,
   type ProjectBoardCard,
   type ProjectBoardCardId,
+  type ProjectBoardChecklistEdit,
   type ProjectBoardColumn,
   type ProjectBoardDeleteCardInput,
+  type ProjectBoardEditChecklistInput,
   type ProjectBoardLinkStartedThreadInput,
   type ProjectBoardMoveCardInput,
   type ProjectBoardMoveCardToProjectInput,
+  type ProjectBoardPriority,
+  type ProjectBoardSetArchivedInput,
   type ProjectBoardUpdateCardInput,
   type ProjectId,
+  type ThreadId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { Atom } from "effect/reactivity";
@@ -59,7 +72,12 @@ export function placeProjectBoardCard(
     (candidate) => PROJECT_BOARD_COLUMNS.indexOf(candidate.column) > columnOrder,
   );
   const index = anchorIndex !== -1 ? anchorIndex : columnEnd !== -1 ? columnEnd : rest.length;
-  const placed = card.column === move.column ? card : { ...card, column: move.column };
+  const placed =
+    card.column === move.column
+      ? card
+      : move.column === "done"
+        ? { ...card, column: move.column }
+        : { ...card, column: move.column, doneAt: null, archivedAt: null };
   return [...rest.slice(0, index), placed, ...rest.slice(index)];
 }
 
@@ -179,6 +197,373 @@ export function projectBoardCardThreadPrompt(
   return card.notes?.trim() ? `${card.title}\n\n${card.notes}` : card.title;
 }
 
+/** A checklist change the board shows before the server's card list reflects it. */
+export interface PendingProjectBoardChecklistEdit {
+  readonly cardId: ProjectBoardCardId;
+  readonly projectId: ProjectId;
+  readonly edit: ProjectBoardChecklistEdit;
+  /** The card's `updatedAt` once the server accepted the edit. */
+  readonly confirmedAt?: string;
+}
+
+/** The server's cards with the user's pending checklist edits applied, in the order they were made. */
+export function applyProjectBoardChecklistEdits(
+  cards: ReadonlyArray<ProjectBoardCard>,
+  edits: ReadonlyArray<PendingProjectBoardChecklistEdit>,
+): ReadonlyArray<ProjectBoardCard> {
+  if (edits.length === 0) return cards;
+  return cards.map((card) => {
+    let checklist = card.checklist;
+    for (const pending of edits) {
+      if (pending.cardId === card.id) {
+        checklist = applyProjectBoardChecklistEdit(checklist, pending.edit);
+      }
+    }
+    return checklist === card.checklist ? card : { ...card, checklist };
+  });
+}
+
+function settledChecklistEdits(
+  edits: ReadonlyArray<PendingProjectBoardChecklistEdit>,
+  cards: ReadonlyArray<ProjectBoardCard>,
+  boardProjectId: ProjectId | null,
+): ReadonlyArray<PendingProjectBoardChecklistEdit> {
+  const updatedAt = new Map(cards.map((card) => [card.id, card.updatedAt]));
+  // An accepted edit retires once a list shows the card at least as new as the reply, or once
+  // its own project's (or the all-projects) list no longer has the card.
+  const remaining = edits.filter((edit) => {
+    if (edit.confirmedAt === undefined) return true;
+    const listed = updatedAt.get(edit.cardId);
+    if (listed !== undefined) return listed < edit.confirmedAt;
+    return boardProjectId !== null && boardProjectId !== edit.projectId;
+  });
+  return remaining.length === edits.length ? edits : remaining;
+}
+
+export interface ParsedProjectBoardChecklistItem {
+  readonly text: string;
+  readonly done: boolean;
+}
+
+const MARKDOWN_CHECKLIST_LINE = /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s+(.*\S)\s*$/;
+
+/**
+ * Items from Markdown task-list lines ("- [ ] item", "- [x] item"); other lines are skipped.
+ * Null when there are none, so the caller can treat the text as a plain item.
+ */
+export function parseMarkdownChecklist(
+  text: string,
+): ReadonlyArray<ParsedProjectBoardChecklistItem> | null {
+  const items: ParsedProjectBoardChecklistItem[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const match = MARKDOWN_CHECKLIST_LINE.exec(line);
+    if (match === null) continue;
+    items.push({
+      text: match[2]!.slice(0, PROJECT_BOARD_CHECKLIST_ITEM_MAX_LENGTH),
+      done: match[1] !== " ",
+    });
+    if (items.length === PROJECT_BOARD_CARD_MAX_CHECKLIST_ITEMS) break;
+  }
+  return items.length > 0 ? items : null;
+}
+
+export interface ParsedProjectBoardQuickAdd {
+  readonly title: string;
+  readonly labels: ReadonlyArray<string>;
+  readonly priority: ProjectBoardPriority;
+}
+
+const QUICK_ADD_PRIORITY_TOKENS: Readonly<Record<string, ProjectBoardPriority>> = {
+  "!high": "high",
+  "!med": "medium",
+  "!medium": "medium",
+  "!low": "low",
+};
+
+/**
+ * Parses inline quick-add syntax: `#label` tokens (up to 5, case-insensitive dedupe, ≤32 chars)
+ * and `!high` / `!med` / `!medium` / `!low` (last one wins). Remaining text forms the title;
+ * returns null when no title text remains.
+ */
+export function parseProjectBoardQuickAdd(text: string): ParsedProjectBoardQuickAdd | null {
+  const tokens = text.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return null;
+
+  const titleParts: string[] = [];
+  const labels: string[] = [];
+  const seenLabels = new Set<string>();
+  let priority: ProjectBoardPriority = "none";
+
+  for (const token of tokens) {
+    const lower = token.toLowerCase();
+    const mappedPriority = QUICK_ADD_PRIORITY_TOKENS[lower];
+    if (mappedPriority !== undefined) {
+      priority = mappedPriority;
+      continue;
+    }
+    if (token.startsWith("#") && token.length > 1) {
+      const label = token.slice(1).trim().slice(0, PROJECT_BOARD_LABEL_MAX_LENGTH);
+      if (label.length > 0 && labels.length < PROJECT_BOARD_CARD_MAX_LABELS) {
+        const key = label.toLowerCase();
+        if (!seenLabels.has(key)) {
+          seenLabels.add(key);
+          labels.push(label);
+        }
+      }
+      continue;
+    }
+    titleParts.push(token);
+  }
+
+  const title = titleParts.join(" ").trim().slice(0, PROJECT_BOARD_CARD_TITLE_MAX_LENGTH);
+  if (!title) return null;
+  return { title, labels, priority };
+}
+
+const CODE_FENCE_LINE = /^\s*(?:`{3,}|~{3,})/;
+const TABLE_SEPARATOR_LINE = /^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/;
+
+function stripInlineMarkdown(line: string): string {
+  return line
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/(\*\*|__|~~)(.*?)\1/g, "$2")
+    .replace(/(^|[^\w])(\*|_)(?=\S)(.+?)(?<=\S)\2(?!\w)/g, "$1$3")
+    .replace(/^\s*#{1,6}\s+/, "")
+    .replace(/^\s*(?:>\s*)+/, "")
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s+/, "")
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "")
+    .replace(/\|/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Strips Markdown formatting line by line into non-empty plain-text lines. Drops code fence
+ * delimiter lines (keeping code text) and table divider rows.
+ */
+function stripMarkdownLines(text: string): ReadonlyArray<string> {
+  const lines: string[] = [];
+  let inFence = false;
+  for (const rawLine of text.split(/\r?\n/)) {
+    if (CODE_FENCE_LINE.test(rawLine)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) {
+      const cleaned = rawLine.replace(/\s+/g, " ").trim();
+      if (cleaned) lines.push(cleaned);
+      continue;
+    }
+    if (TABLE_SEPARATOR_LINE.test(rawLine)) continue;
+    const cleaned = stripInlineMarkdown(rawLine);
+    if (cleaned) lines.push(cleaned);
+  }
+  return lines;
+}
+
+/** Plain text with Markdown syntax removed and whitespace collapsed. */
+export function stripMarkdown(text: string): string {
+  return stripMarkdownLines(text).join(" ");
+}
+
+/** Case-insensitive substring search across title, notes, labels, and checklist items. */
+export function projectBoardCardMatchesSearch(
+  card: Pick<ProjectBoardCard, "title" | "notes" | "labels" | "checklist">,
+  query: string,
+): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  if (card.title.toLowerCase().includes(needle)) return true;
+  if (
+    card.notes !== null &&
+    (card.notes.toLowerCase().includes(needle) ||
+      stripMarkdown(card.notes).toLowerCase().includes(needle))
+  ) {
+    return true;
+  }
+  if (card.labels.some((label) => label.toLowerCase().includes(needle))) return true;
+  return card.checklist.some((item) => item.text.toLowerCase().includes(needle));
+}
+
+const AUTO_ARCHIVE_MS = PROJECT_BOARD_AUTO_ARCHIVE_DAYS * 24 * 60 * 60 * 1000;
+
+/**
+ * A Done card is archived when manually archived (`archivedAt !== null`) or when it has been in
+ * Done for at least `PROJECT_BOARD_AUTO_ARCHIVE_DAYS` days.
+ */
+export function isProjectBoardCardArchived(
+  card: Pick<ProjectBoardCard, "doneAt" | "archivedAt"> & {
+    readonly column?: ProjectBoardColumn;
+  },
+  now: number | Date = DateTime.toEpochMillis(DateTime.nowUnsafe()),
+): boolean {
+  if (card.column !== undefined && card.column !== "done") return false;
+  if (card.archivedAt !== null) return true;
+  if (card.doneAt === null) return false;
+  const doneMs = Date.parse(card.doneAt);
+  if (Number.isNaN(doneMs)) return false;
+  const nowMs = typeof now === "number" ? now : now.getTime();
+  return nowMs - doneMs >= AUTO_ARCHIVE_MS;
+}
+
+/** An archive/restore change the board shows before the server's card list reflects it. */
+export interface PendingProjectBoardArchiveEdit {
+  readonly cardId: ProjectBoardCardId;
+  readonly projectId: ProjectId;
+  readonly archived: boolean;
+  readonly timestamp: string;
+  /** The card's `updatedAt` once the server accepted the change. */
+  readonly confirmedAt?: string;
+}
+
+/** The server's cards with the user's pending archive/restore edits applied. */
+export function applyProjectBoardArchiveEdits(
+  cards: ReadonlyArray<ProjectBoardCard>,
+  edits: ReadonlyArray<PendingProjectBoardArchiveEdit>,
+): ReadonlyArray<ProjectBoardCard> {
+  if (edits.length === 0) return cards;
+  return cards.map((card) => {
+    let next = card;
+    for (const pending of edits) {
+      if (pending.cardId !== card.id) continue;
+      next = pending.archived
+        ? { ...next, archivedAt: pending.timestamp, doneAt: next.doneAt ?? pending.timestamp }
+        : {
+            ...next,
+            archivedAt: null,
+            doneAt: next.column === "done" ? pending.timestamp : null,
+          };
+    }
+    return next;
+  });
+}
+
+function settledArchiveEdits(
+  edits: ReadonlyArray<PendingProjectBoardArchiveEdit>,
+  cards: ReadonlyArray<ProjectBoardCard>,
+  boardProjectId: ProjectId | null,
+): ReadonlyArray<PendingProjectBoardArchiveEdit> {
+  const updatedAt = new Map(cards.map((card) => [card.id, card.updatedAt]));
+  const remaining = edits.filter((edit) => {
+    if (edit.confirmedAt === undefined) return true;
+    const listed = updatedAt.get(edit.cardId);
+    if (listed !== undefined) return listed < edit.confirmedAt;
+    return boardProjectId !== null && boardProjectId !== edit.projectId;
+  });
+  return remaining.length === edits.length ? edits : remaining;
+}
+
+export interface ProjectBoardMarkdownThreadInfo {
+  readonly title: string;
+  /** Localized status word (e.g. "running"), or null for archived threads. */
+  readonly status: string | null;
+}
+
+export interface ProjectBoardMarkdownLabels {
+  readonly columns: Readonly<Record<ProjectBoardColumn, string>>;
+  readonly priorities: Readonly<Record<Exclude<ProjectBoardPriority, "none">, string>>;
+  readonly emptyColumn: string;
+  readonly checklist: (done: number, total: number) => string;
+  readonly thread: (title: string, status: string | null) => string;
+}
+
+const DEFAULT_MARKDOWN_LABELS: ProjectBoardMarkdownLabels = {
+  columns: { todo: "To do", doing: "Doing", done: "Done" },
+  priorities: { low: "low", medium: "medium", high: "high" },
+  emptyColumn: "No cards",
+  checklist: (done, total) => `checklist ${done}/${total}`,
+  thread: (title, status) => (status ? `thread: ${title} · ${status}` : `thread: ${title}`),
+};
+
+function formatBoardCardMarkdown(
+  card: ProjectBoardCard,
+  threadsById: ReadonlyMap<ThreadId, ProjectBoardMarkdownThreadInfo> | undefined,
+  labels: ProjectBoardMarkdownLabels,
+): string {
+  const checkbox = card.column === "done" ? "[x]" : "[ ]";
+  const parts: string[] = [];
+  if (card.priority !== "none") {
+    parts.push(labels.priorities[card.priority]);
+  }
+  for (const label of card.labels) {
+    parts.push(`#${label}`);
+  }
+  if (card.checklist.length > 0) {
+    const done = card.checklist.reduce((sum, item) => sum + (item.done ? 1 : 0), 0);
+    parts.push(labels.checklist(done, card.checklist.length));
+  }
+  if (card.threadId !== null) {
+    const thread = threadsById?.get(card.threadId);
+    if (thread !== undefined) {
+      parts.push(labels.thread(thread.title, thread.status));
+    }
+  }
+
+  const meta = parts.length > 0 ? ` (${parts.join(", ")})` : "";
+  const lines = [`- ${checkbox} ${card.title}${meta}`];
+  if (card.notes) {
+    const noteLines = stripMarkdownLines(card.notes).slice(0, 3);
+    for (const noteLine of noteLines) {
+      lines.push(`  ${noteLine}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+function formatBoardColumnsMarkdown(
+  cards: ReadonlyArray<ProjectBoardCard>,
+  threadsById: ReadonlyMap<ThreadId, ProjectBoardMarkdownThreadInfo> | undefined,
+  labels: ProjectBoardMarkdownLabels,
+): string {
+  const sections: string[] = [];
+  for (const column of PROJECT_BOARD_COLUMNS) {
+    const columnCards = cards.filter((card) => card.column === column);
+    const heading = `## ${labels.columns[column]}`;
+    if (columnCards.length === 0) {
+      sections.push(`${heading}\n_${labels.emptyColumn}_`);
+    } else {
+      const rendered = columnCards.map((card) =>
+        formatBoardCardMarkdown(card, threadsById, labels),
+      );
+      sections.push(`${heading}\n${rendered.join("\n")}`);
+    }
+  }
+  return sections.join("\n\n");
+}
+
+/**
+ * Formats the visible board cards as Markdown. When `projects` is supplied (all-projects board),
+ * groups cards under `# Project title` headings in project order, omitting projects with no
+ * visible cards.
+ */
+export function formatProjectBoardMarkdown(input: {
+  readonly cards: ReadonlyArray<ProjectBoardCard>;
+  readonly threadsById?: ReadonlyMap<ThreadId, ProjectBoardMarkdownThreadInfo> | undefined;
+  readonly projects?: ReadonlyArray<{ readonly id: ProjectId; readonly title: string }> | undefined;
+  readonly labels?: Partial<ProjectBoardMarkdownLabels> | undefined;
+}): string {
+  const labels: ProjectBoardMarkdownLabels = {
+    ...DEFAULT_MARKDOWN_LABELS,
+    ...input.labels,
+    columns: { ...DEFAULT_MARKDOWN_LABELS.columns, ...input.labels?.columns },
+    priorities: { ...DEFAULT_MARKDOWN_LABELS.priorities, ...input.labels?.priorities },
+  };
+  if (input.projects !== undefined) {
+    const sections: string[] = [];
+    for (const project of input.projects) {
+      const projectCards = input.cards.filter((card) => card.projectId === project.id);
+      if (projectCards.length === 0) continue;
+      sections.push(
+        `# ${project.title}\n\n${formatBoardColumnsMarkdown(projectCards, input.threadsById, labels)}`,
+      );
+    }
+    return sections.join("\n\n");
+  }
+  return formatBoardColumnsMarkdown(input.cards, input.threadsById, labels);
+}
+
 /** Each project's Kanban board, per environment. */
 export function createProjectBoardEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
@@ -190,6 +575,12 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
   const pendingProjectMoves = Atom.family((_environmentId: EnvironmentId) =>
     Atom.make<ReadonlyArray<PendingProjectBoardProjectMove>>([]).pipe(Atom.keepAlive),
   );
+  const pendingChecklistEdits = Atom.family((_environmentId: EnvironmentId) =>
+    Atom.make<ReadonlyArray<PendingProjectBoardChecklistEdit>>([]).pipe(Atom.keepAlive),
+  );
+  const pendingArchiveEdits = Atom.family((_environmentId: EnvironmentId) =>
+    Atom.make<ReadonlyArray<PendingProjectBoardArchiveEdit>>([]).pipe(Atom.keepAlive),
+  );
   const cards = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:project-board:cards",
     tag: WS_METHODS.projectBoardListCards,
@@ -200,6 +591,12 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
         );
         registry.update(pendingProjectMoves(target.environmentId), (moves) =>
           settledProjectMoves(moves, value.cards, target.input.projectId),
+        );
+        registry.update(pendingChecklistEdits(target.environmentId), (edits) =>
+          settledChecklistEdits(edits, value.cards, target.input.projectId),
+        );
+        registry.update(pendingArchiveEdits(target.environmentId), (edits) =>
+          settledArchiveEdits(edits, value.cards, target.input.projectId),
         );
       }),
   });
@@ -213,6 +610,12 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
         );
         registry.update(pendingProjectMoves(target.environmentId), (moves) =>
           settledProjectMoves(moves, value.cards, null),
+        );
+        registry.update(pendingChecklistEdits(target.environmentId), (edits) =>
+          settledChecklistEdits(edits, value.cards, null),
+        );
+        registry.update(pendingArchiveEdits(target.environmentId), (edits) =>
+          settledArchiveEdits(edits, value.cards, null),
         );
       }),
   });
@@ -362,6 +765,79 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
       );
     });
 
+  const editChecklist = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:project-board:edit-checklist",
+    tag: WS_METHODS.projectBoardEditChecklist,
+    scheduler: commandScheduler,
+    concurrency: serialPerProject,
+    execute: ({
+      projectId: _projectId,
+      ...payload
+    }: WithProjectId<ProjectBoardEditChecklistInput>) =>
+      requestGuarded(WS_METHODS.projectBoardEditChecklist, payload),
+  });
+  // Shows the change at once and takes it back if the server rejects it.
+  const runEditChecklistOptimistically: typeof editChecklist.run = (registry, target) =>
+    Effect.suspend(() => {
+      const atom = pendingChecklistEdits(target.environmentId);
+      const pending: PendingProjectBoardChecklistEdit = {
+        cardId: target.input.cardId,
+        projectId: target.input.projectId,
+        edit: target.input.edit,
+      };
+      registry.update(atom, (edits) => [...edits, pending]);
+      return editChecklist.run(registry, target).pipe(
+        Effect.onExit((exit) =>
+          Effect.sync(() => {
+            registry.update(atom, (edits) =>
+              Exit.isSuccess(exit)
+                ? edits.map((item) =>
+                    item === pending ? { ...pending, confirmedAt: exit.value.updatedAt } : item,
+                  )
+                : edits.filter((item) => item !== pending),
+            );
+            registry.refresh(refresh(target.environmentId, target.input.projectId));
+            registry.refresh(refreshAll(target.environmentId));
+          }),
+        ),
+      );
+    });
+
+  const setArchived = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:project-board:set-archived",
+    tag: WS_METHODS.projectBoardSetArchived,
+    scheduler: commandScheduler,
+    concurrency: serialPerProject,
+    execute: ({ projectId: _projectId, ...payload }: WithProjectId<ProjectBoardSetArchivedInput>) =>
+      requestGuarded(WS_METHODS.projectBoardSetArchived, payload),
+  });
+  const runSetArchivedOptimistically: typeof setArchived.run = (registry, target) =>
+    Effect.suspend(() => {
+      const atom = pendingArchiveEdits(target.environmentId);
+      const pending: PendingProjectBoardArchiveEdit = {
+        cardId: target.input.cardId,
+        projectId: target.input.projectId,
+        archived: target.input.archived,
+        timestamp: DateTime.formatIso(DateTime.nowUnsafe()),
+      };
+      registry.update(atom, (edits) => [...edits, pending]);
+      return setArchived.run(registry, target).pipe(
+        Effect.onExit((exit) =>
+          Effect.sync(() => {
+            registry.update(atom, (edits) =>
+              Exit.isSuccess(exit)
+                ? edits.map((item) =>
+                    item === pending ? { ...pending, confirmedAt: exit.value.updatedAt } : item,
+                  )
+                : edits.filter((item) => item !== pending),
+            );
+            registry.refresh(refresh(target.environmentId, target.input.projectId));
+            registry.refresh(refreshAll(target.environmentId));
+          }),
+        ),
+      );
+    });
+
   return {
     cards,
     allCards,
@@ -399,6 +875,10 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
     pendingProjectMoves,
     moveCardToProject: { ...moveCardToProject, run: runMoveToProjectOptimistically },
     linkStartedThread: { ...linkStartedThread, run: runLinkStartedThreadOptimistically },
+    pendingChecklistEdits,
+    editChecklist: { ...editChecklist, run: runEditChecklistOptimistically },
+    pendingArchiveEdits,
+    setArchived: { ...setArchived, run: runSetArchivedOptimistically },
     deleteCard: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:project-board:delete-card",
       tag: WS_METHODS.projectBoardDeleteCard,

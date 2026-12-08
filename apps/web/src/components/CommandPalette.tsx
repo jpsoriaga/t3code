@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
+import { hasActiveBoardCopyHandler, triggerActiveBoardCopy } from "./board/boardActionBus";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 
@@ -68,6 +69,7 @@ import {
   ChartNoAxesColumnIcon,
   CheckIcon,
   ChevronRightIcon,
+  ClipboardCopyIcon,
   CornerLeftUpIcon,
   FileSearchIcon,
   FolderGit2Icon,
@@ -1890,6 +1892,19 @@ function OpenCommandPaletteDialog(props: {
             projectId: contextualProjectRef.projectId,
           },
         });
+      },
+    });
+  }
+
+  if (hasActiveBoardCopyHandler()) {
+    actionItems.push({
+      kind: "action",
+      value: "action:copy-board-markdown",
+      searchTerms: ["board", "kanban", "copy", "markdown", "export"],
+      title: gt`Copy board as Markdown`,
+      icon: <ClipboardCopyIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        triggerActiveBoardCopy();
       },
     });
   }

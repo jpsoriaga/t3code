@@ -13,6 +13,7 @@ import {
   ProjectBoardCardNotes,
   ProjectBoardCardPrompt,
   ProjectBoardCardTitle,
+  ProjectBoardChecklist,
   ProjectBoardColumn,
   ProjectBoardOpenCardCount,
   ProjectBoardPriority,
@@ -30,6 +31,7 @@ import {
 const POSITION_STEP = 1024;
 
 const CardLabelsJson = Schema.fromJsonString(ProjectBoardCardLabels);
+const ChecklistJson = Schema.fromJsonString(ProjectBoardChecklist);
 
 const ProjectBoardCardRow = Schema.Struct({
   id: ProjectBoardCardId,
@@ -44,6 +46,9 @@ const ProjectBoardCardRow = Schema.Struct({
   reviewedAt: Schema.NullOr(IsoDateTime),
   priority: ProjectBoardPriority,
   labels: CardLabelsJson,
+  checklist: ChecklistJson,
+  doneAt: Schema.NullOr(IsoDateTime),
+  archivedAt: Schema.NullOr(IsoDateTime),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -58,6 +63,7 @@ const InsertCardRequest = Schema.Struct({
   threadId: Schema.NullOr(ThreadId),
   priority: ProjectBoardPriority,
   labels: CardLabelsJson,
+  checklist: ChecklistJson,
   createdAt: Schema.String,
 });
 
@@ -71,6 +77,19 @@ const UpdateCardRequest = Schema.Struct({
   reviewedAt: Schema.NullOr(Schema.String),
   priority: ProjectBoardPriority,
   labels: CardLabelsJson,
+  updatedAt: Schema.String,
+});
+
+const SetChecklistRequest = Schema.Struct({
+  cardId: ProjectBoardCardId,
+  checklist: ChecklistJson,
+  updatedAt: Schema.String,
+});
+
+const SetArchivedRequest = Schema.Struct({
+  cardId: ProjectBoardCardId,
+  archivedAt: Schema.NullOr(Schema.String),
+  doneAt: Schema.NullOr(Schema.String),
   updatedAt: Schema.String,
 });
 
@@ -152,6 +171,18 @@ export class ProjectBoardCardsRepository extends Context.Service<
     readonly move: (
       input: typeof MoveCardRequest.Type,
     ) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    /**
+     * Rewrites a card's checklist from its current one in a single transaction, so concurrent
+     * edits to the same card never lose each other. None when the card is gone.
+     */
+    readonly editChecklist: (input: {
+      readonly cardId: ProjectBoardCardId;
+      readonly edit: (checklist: ProjectBoardChecklist) => ProjectBoardChecklist;
+      readonly updatedAt: string;
+    }) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    readonly setArchived: (
+      input: typeof SetArchivedRequest.Type,
+    ) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
     /** Links a just-started thread and moves the card to the bottom of Doing. */
     readonly linkStartedThread: (
       input: typeof LinkStartedThreadRequest.Type,
@@ -193,6 +224,9 @@ const ensureSchema = Effect.fn("ProjectBoardCardsRepository.ensureSchema")(funct
       reviewed_at TEXT,
       priority TEXT NOT NULL DEFAULT 'none',
       labels TEXT NOT NULL DEFAULT '[]',
+      checklist TEXT NOT NULL DEFAULT '[]',
+      done_at TEXT,
+      archived_at TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )
@@ -224,6 +258,21 @@ const ensureSchema = Effect.fn("ProjectBoardCardsRepository.ensureSchema")(funct
   if (!columns.has("reviewed_at")) {
     yield* sql`ALTER TABLE project_board_cards ADD COLUMN reviewed_at TEXT`;
   }
+  if (!columns.has("checklist")) {
+    yield* sql`
+      ALTER TABLE project_board_cards ADD COLUMN checklist TEXT NOT NULL DEFAULT '[]'
+    `;
+  }
+  if (!columns.has("done_at")) {
+    yield* sql`ALTER TABLE project_board_cards ADD COLUMN done_at TEXT`;
+    // Cards already in Done before this column existed count as completed when last edited.
+    yield* sql`
+      UPDATE project_board_cards SET done_at = updated_at WHERE column_key = 'done'
+    `;
+  }
+  if (!columns.has("archived_at")) {
+    yield* sql`ALTER TABLE project_board_cards ADD COLUMN archived_at TEXT`;
+  }
   yield* sql`
     CREATE INDEX IF NOT EXISTS project_board_cards_project_column_position_idx
     ON project_board_cards(project_id, column_key, position)
@@ -247,7 +296,8 @@ const make = Effect.gen(function* () {
     card_id AS "id", project_id AS "projectId", column_key AS "column", position AS "position",
     title AS "title", notes AS "notes", prompt AS "prompt", thread_id AS "threadId",
     thread_linked_at AS "threadLinkedAt", reviewed_at AS "reviewedAt",
-    priority AS "priority", labels AS "labels",
+    priority AS "priority", labels AS "labels", checklist AS "checklist",
+    done_at AS "doneAt", archived_at AS "archivedAt",
     created_at AS "createdAt", updated_at AS "updatedAt"
   `;
 
@@ -312,7 +362,7 @@ const make = Effect.gen(function* () {
     execute: (card) => sql`
       INSERT INTO project_board_cards (
         card_id, project_id, column_key, position, title, notes, prompt, thread_id, thread_linked_at,
-        priority, labels, created_at, updated_at
+        priority, labels, checklist, done_at, archived_at, created_at, updated_at
       )
       VALUES (
         ${card.id}, ${card.projectId}, ${card.column},
@@ -323,7 +373,9 @@ const make = Effect.gen(function* () {
         ),
         ${card.title}, ${card.notes}, ${card.prompt}, ${card.threadId},
         ${card.threadId === null ? null : card.createdAt},
-        ${card.priority}, ${card.labels}, ${card.createdAt}, ${card.createdAt}
+        ${card.priority}, ${card.labels}, ${card.checklist},
+        ${card.column === "done" ? card.createdAt : null}, NULL,
+        ${card.createdAt}, ${card.createdAt}
       )
       RETURNING ${cardColumns}
     `,
@@ -349,6 +401,28 @@ const make = Effect.gen(function* () {
     `,
   });
 
+  const setChecklistRow = SqlSchema.findOneOption({
+    Request: SetChecklistRequest,
+    Result: ProjectBoardCardRow,
+    execute: (card) => sql`
+      UPDATE project_board_cards
+      SET checklist = ${card.checklist}, updated_at = ${card.updatedAt}
+      WHERE card_id = ${card.cardId}
+      RETURNING ${cardColumns}
+    `,
+  });
+
+  const setArchivedRow = SqlSchema.findOneOption({
+    Request: SetArchivedRequest,
+    Result: ProjectBoardCardRow,
+    execute: (card) => sql`
+      UPDATE project_board_cards
+      SET archived_at = ${card.archivedAt}, done_at = ${card.doneAt}, updated_at = ${card.updatedAt}
+      WHERE card_id = ${card.cardId}
+      RETURNING ${cardColumns}
+    `,
+  });
+
   const listColumnSlots = SqlSchema.findAll({
     Request: ColumnRequest,
     Result: ColumnSlotRow,
@@ -365,7 +439,18 @@ const make = Effect.gen(function* () {
     Result: ProjectBoardCardRow,
     execute: (card) => sql`
       UPDATE project_board_cards
-      SET column_key = ${card.column}, position = ${card.position}, updated_at = ${card.updatedAt}
+      SET
+        column_key = ${card.column},
+        position = ${card.position},
+        done_at = CASE
+          WHEN ${card.column} = 'done' THEN COALESCE(done_at, ${card.updatedAt})
+          ELSE NULL
+        END,
+        archived_at = CASE
+          WHEN ${card.column} = 'done' THEN archived_at
+          ELSE NULL
+        END,
+        updated_at = ${card.updatedAt}
       WHERE card_id = ${card.cardId}
       RETURNING ${cardColumns}
     `,
@@ -445,6 +530,8 @@ const make = Effect.gen(function* () {
         thread_id = ${card.threadId},
         thread_linked_at = ${card.updatedAt},
         column_key = 'doing',
+        done_at = NULL,
+        archived_at = NULL,
         position = (
           SELECT COALESCE(MAX(target.position), 0) + ${POSITION_STEP}
           FROM project_board_cards AS target
@@ -510,6 +597,30 @@ const make = Effect.gen(function* () {
         return yield* sql.withTransaction(moveInTransaction(input));
       },
       Effect.mapError(toSqlOrDecodeError("move")),
+    ),
+    editChecklist: Effect.fn("ProjectBoardCardsRepository.editChecklist")(
+      function* (input) {
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const existing = yield* getRow(input.cardId);
+            if (Option.isNone(existing)) return existing;
+            const checklist = input.edit(existing.value.checklist);
+            if (checklist === existing.value.checklist) return existing;
+            return yield* setChecklistRow({
+              cardId: input.cardId,
+              checklist,
+              updatedAt: input.updatedAt,
+            });
+          }),
+        );
+      },
+      Effect.mapError(toSqlOrDecodeError("editChecklist")),
+    ),
+    setArchived: Effect.fn("ProjectBoardCardsRepository.setArchived")(
+      function* (input) {
+        return yield* setArchivedRow(input);
+      },
+      Effect.mapError(toSqlOrDecodeError("setArchived")),
     ),
     moveToProject: Effect.fn("ProjectBoardCardsRepository.moveToProject")(
       function* (input) {

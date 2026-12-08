@@ -1,8 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
+  applyProjectBoardArchiveEdits,
+  applyProjectBoardChecklistEdits,
   applyProjectBoardMoves,
   applyProjectBoardProjectMoves,
+  isProjectBoardCardArchived,
+  projectBoardCardMatchesSearch,
+  type ParsedProjectBoardQuickAdd,
 } from "@t3tools/client-runtime/state/project-board";
 import {
   EnvironmentId,
@@ -13,10 +18,11 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { T, useGT } from "gt-react";
-import { CircleAlertIcon, KanbanIcon, PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { T, useGT, Var } from "gt-react";
+import { CircleAlertIcon, KanbanIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { sidebarProviderEntriesAtom } from "~/components/Sidebar";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "~/components/WorkspaceBreadcrumb";
@@ -30,34 +36,45 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "~/components/ui/empty";
+import { Kbd } from "~/components/ui/kbd";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { toastManager } from "~/components/ui/toast";
 import { isElectron } from "~/env";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { resolveShortcutCommand } from "~/keybindings";
 import { useArchivedThreadSnapshots } from "~/lib/archivedThreadsState";
+import { isEditableFocused } from "~/lib/editableFocus";
+import { isModelPickerOpen } from "~/modelPickerVisibility";
 import { useProjects, useThreadShellsForProjectRefs } from "~/state/entities";
 import { projectBoardEnvironment } from "~/state/projectBoard";
 import { useEnvironmentQuery } from "~/state/query";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import type { Project } from "~/types";
 import { ProjectBoardCardDialog, type ProjectBoardCardDraft } from "./ProjectBoardCardDialog";
 import type { ProjectBoardLinkedThread } from "./ProjectBoardCardItem";
+import { registerActiveBoardCopyHandler } from "./boardActionBus";
 import {
-  BOARD_ALL_PROJECTS_LAST_PROJECT_STORAGE_KEY,
+  boardAllProjectsLastProjectStorageKey,
   isBoardLinkedThreadReadyToReview,
   resolveAllProjectsDefaultProjectId,
 } from "./boardPreferences";
 import { resolveSameProjectBeforeCardId } from "./projectBoardDnd";
 import {
+  BoardCopyMarkdownButton,
   BoardMultiSelectFilter,
   BoardReadyToReviewBadge,
+  BoardSearchInput,
   collectBoardLabels,
   commandErrorMessage,
   filterCardsByLabels,
+  ProjectBoardArchiveAllDialog,
   ProjectBoardColumnsView,
   ProjectBoardDeleteDialog,
   ProjectBoardSkeleton,
+  useArchiveBoardCard,
+  useCopyBoardMarkdown,
   useReviewBoardCard,
   useSaveBoardCard,
 } from "./ProjectBoardShared";
@@ -73,6 +90,7 @@ const NullableProjectIdSchema = Schema.NullOr(ProjectId);
 
 export function AllProjectsBoardPage(props: { readonly environmentId: string }) {
   const gt = useGT();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const providerEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
   const environmentId = EnvironmentId.make(props.environmentId);
   const providerEntryByInstanceId = providerEntriesByEnvironment.get(environmentId);
@@ -95,13 +113,30 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
   const pendingProjectMoves = useAtomValue(
     projectBoardEnvironment.pendingProjectMoves(environmentId),
   );
+  const pendingChecklistEdits = useAtomValue(
+    projectBoardEnvironment.pendingChecklistEdits(environmentId),
+  );
+  const pendingArchiveEdits = useAtomValue(
+    projectBoardEnvironment.pendingArchiveEdits(environmentId),
+  );
   const afterProjectMoves = applyProjectBoardProjectMoves(
-    query.data?.cards ?? [],
+    applyProjectBoardArchiveEdits(
+      applyProjectBoardChecklistEdits(query.data?.cards ?? [], pendingChecklistEdits),
+      pendingArchiveEdits,
+    ),
     pendingProjectMoves,
     null,
   );
   const committedCards = applyProjectBoardMoves(afterProjectMoves, pendingMoves).filter((card) =>
     projectsById.has(card.projectId),
+  );
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const [showArchived, setShowArchived] = useLocalStorage(
+    `t3code:board-show-archived:${environmentId}`,
+    false,
+    Schema.Boolean,
   );
 
   const [storedProjectIds, setStoredProjectIds] = useLocalStorage(
@@ -126,7 +161,21 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
   const selectedLabels = storedSelectedLabels.filter((label) =>
     availableLabelKeys.has(label.toLowerCase()),
   );
-  const visibleCards = filterCardsByLabels(projectFilteredCards, selectedLabels);
+  const labelFilteredCards = filterCardsByLabels(projectFilteredCards, selectedLabels);
+  const trimmedSearch = searchQuery.trim();
+  const searchFilteredCards = trimmedSearch
+    ? labelFilteredCards.filter((card) => projectBoardCardMatchesSearch(card, trimmedSearch))
+    : labelFilteredCards;
+  const archivedDoneCount = searchFilteredCards.reduce(
+    (total, card) => total + (card.column === "done" && isProjectBoardCardArchived(card) ? 1 : 0),
+    0,
+  );
+  const visibleCards = showArchived
+    ? searchFilteredCards
+    : searchFilteredCards.filter((card) => !isProjectBoardCardArchived(card));
+  const visibleNonArchivedDoneCards = visibleCards.filter(
+    (card) => card.column === "done" && !isProjectBoardCardArchived(card),
+  );
 
   const hasMissingLinkedThread = committedCards.some(
     (card) => card.threadId !== null && !liveThreadsById.has(card.threadId),
@@ -160,20 +209,29 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
     projectBoardEnvironment.moveCardToProject.permissionAtom(environmentId),
   );
   const canDelete = useAtomValue(projectBoardEnvironment.deleteCard.permissionAtom(environmentId));
+  const canArchive = useAtomValue(
+    projectBoardEnvironment.setArchived.permissionAtom(environmentId),
+  );
   const canCreateCard = canCreate && environmentProjects.length > 0;
 
   const createCard = useAtomCommand(projectBoardEnvironment.createCard);
   const saveCard = useSaveBoardCard(environmentId);
   const { markReviewed, markDone } = useReviewBoardCard(environmentId);
+  const { setArchived, archiveAllDone } = useArchiveBoardCard(environmentId);
   const moveCard = useAtomCommand(projectBoardEnvironment.moveCard);
   const deleteCard = useAtomCommand(projectBoardEnvironment.deleteCard);
+  const copyBoard = useCopyBoardMarkdown({
+    cards: visibleCards,
+    threadsById,
+    projects: environmentProjects,
+  });
   const canStartThread = useAtomValue(
     projectBoardEnvironment.linkStartedThread.permissionAtom(environmentId),
   );
   const startThread = useStartBoardCardThread(environmentId);
 
   const [storedLastProjectId, setStoredLastProjectId] = useLocalStorage(
-    BOARD_ALL_PROJECTS_LAST_PROJECT_STORAGE_KEY,
+    boardAllProjectsLastProjectStorageKey(environmentId),
     null,
     NullableProjectIdSchema,
   );
@@ -199,6 +257,8 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
   const [submitting, setSubmitting] = useState(false);
   const [deletingCard, setDeletingCard] = useState<ProjectBoardCard | null>(null);
   const [deletePending, setDeletePending] = useState(false);
+  const [archiveAllOpen, setArchiveAllOpen] = useState(false);
+  const [archiveAllPending, setArchiveAllPending] = useState(false);
 
   function openCreateDialog(column: ProjectBoardColumn) {
     setDialogSession((count) => count + 1);
@@ -209,6 +269,62 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
     setDialogSession((count) => count + 1);
     setDialogState({ mode: "edit", card });
   }
+
+  const onCopyBoardAction = useEffectEvent(() => {
+    copyBoard();
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the active board's copy-as-markdown handler for the command palette
+  useEffect(() => {
+    return registerActiveBoardCopyHandler(() => onCopyBoardAction());
+  }, []);
+
+  const onBoardKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      event.defaultPrevented ||
+      event.repeat ||
+      event.isComposing ||
+      isCommandPaletteOpen() ||
+      isModelPickerOpen() ||
+      dialogState !== null ||
+      deletingCard !== null ||
+      archiveAllOpen
+    ) {
+      return;
+    }
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      (isEditableFocused(target) ||
+        target.closest('[role="dialog"], [aria-modal="true"], [data-slot$="popup"]'))
+    ) {
+      return;
+    }
+    const command = resolveShortcutCommand(event, keybindings, {
+      context: { boardPageOpen: true },
+    });
+    if (command === "board.newCard") {
+      if (!canCreateCard) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openCreateDialog("todo");
+      return;
+    }
+    if (command === "board.search") {
+      if (committedCards.length === 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      searchInputRef.current?.focus();
+    }
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers a window keydown listener for board shortcuts
+  useEffect(() => {
+    window.addEventListener("keydown", onBoardKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onBoardKeyDown);
+    };
+  }, []);
 
   function handleToggleProjectFilter(id: string) {
     const projectId = ProjectId.make(id);
@@ -262,6 +378,7 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
           threadId: draft.threadId,
           priority: draft.priority,
           labels: draft.labels,
+          checklist: draft.checklist,
         },
       });
       setSubmitting(false);
@@ -327,6 +444,44 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
     setDeletingCard(null);
   }
 
+  async function handleQuickAdd(
+    column: ProjectBoardColumn,
+    parsed: ParsedProjectBoardQuickAdd,
+    selectedProjectId?: ProjectId,
+  ): Promise<boolean> {
+    const targetProjectId = selectedProjectId ?? defaultCreateProjectId;
+    if (targetProjectId === null) return false;
+    const result = await createCard({
+      environmentId,
+      input: {
+        projectId: targetProjectId,
+        column,
+        title: parsed.title,
+        priority: parsed.priority,
+        labels: parsed.labels,
+      },
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not add card`,
+        description: commandErrorMessage(result, gt`Failed to add card.`),
+      });
+      return false;
+    }
+    setStoredLastProjectId(targetProjectId);
+    return true;
+  }
+
+  async function handleConfirmArchiveAll() {
+    setArchiveAllPending(true);
+    const archivedAll = await archiveAllDone(visibleNonArchivedDoneCards);
+    setArchiveAllPending(false);
+    if (archivedAll) {
+      setArchiveAllOpen(false);
+    }
+  }
+
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
@@ -343,6 +498,14 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
           </WorkspaceBreadcrumb>
           <div className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]">
             <BoardReadyToReviewBadge count={readyCount} />
+            {committedCards.length > 0 ? (
+              <BoardSearchInput
+                value={searchQuery}
+                onChange={setSearchQuery}
+                inputRef={searchInputRef}
+              />
+            ) : null}
+            {committedCards.length > 0 ? <BoardCopyMarkdownButton onClick={copyBoard} /> : null}
             <BoardMultiSelectFilter
               icon="project"
               label={gt`Projects`}
@@ -412,41 +575,84 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
             </div>
           ) : committedCards.length === 0 ? (
             <div className="flex flex-1 items-center justify-center p-6">
-              <Empty>
+              <Empty data-testid="all-boards-empty">
                 <EmptyHeader>
                   <EmptyMedia variant="icon">
                     <KanbanIcon aria-hidden />
                   </EmptyMedia>
                   <EmptyTitle>
-                    <T>No cards yet</T>
+                    <T>Plan work across every project</T>
                   </EmptyTitle>
                   <EmptyDescription>
-                    <T>Cards from every project in this environment will appear here.</T>
+                    <T>
+                      Keep upcoming tasks, active threads, and finished work organized in one board
+                      across all your projects.
+                    </T>
                   </EmptyDescription>
                 </EmptyHeader>
                 {canCreateCard ? (
                   <EmptyContent>
-                    <Button size="sm" onClick={() => openCreateDialog("todo")}>
-                      <PlusIcon aria-hidden />
-                      <T>Add card</T>
-                    </Button>
+                    <div className="flex flex-col items-center gap-2">
+                      <Button size="sm" onClick={() => openCreateDialog("todo")}>
+                        <PlusIcon aria-hidden />
+                        <T>Add your first card</T>
+                      </Button>
+                      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <T>
+                          Press <Var>{<Kbd variant="outline">N</Kbd>}</Var> anytime to add a card
+                        </T>
+                      </p>
+                    </div>
                   </EmptyContent>
                 ) : null}
+              </Empty>
+            </div>
+          ) : trimmedSearch.length > 0 && visibleCards.length === 0 ? (
+            <div className="flex flex-1 items-center justify-center p-6">
+              <Empty data-testid="project-board-search-empty">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <SearchIcon aria-hidden />
+                  </EmptyMedia>
+                  <EmptyTitle>
+                    <T>No cards match</T>
+                  </EmptyTitle>
+                  <EmptyDescription>
+                    <T>
+                      No cards match &ldquo;<Var>{trimmedSearch}</Var>&rdquo;.
+                    </T>
+                  </EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Button variant="outline" size="sm" onClick={() => setSearchQuery("")}>
+                    <T>Clear search</T>
+                  </Button>
+                </EmptyContent>
               </Empty>
             </div>
           ) : (
             <ProjectBoardColumnsView
               environmentId={environmentId}
               committedCards={visibleCards}
+              archivedDoneCount={archivedDoneCount}
+              showArchived={showArchived}
+              onToggleShowArchived={() => setShowArchived((current) => !current)}
+              onArchiveAllDone={() => setArchiveAllOpen(true)}
+              searchQuery={searchQuery}
               threadsById={threadsById}
               providerEntryByInstanceId={providerEntryByInstanceId}
               projectsById={projectsById}
+              quickAddProjects={environmentProjects}
+              quickAddProjectId={defaultCreateProjectId}
+              onSelectQuickAddProject={setStoredLastProjectId}
               openOnClick
               canCreate={canCreateCard}
               canEdit={canEdit}
               canMove={canMove}
               canDelete={canDelete}
+              canArchive={canArchive}
               onCreate={openCreateDialog}
+              onQuickAdd={handleQuickAdd}
               onEdit={openEditDialog}
               onMove={(target, nextColumn) => void handleMoveCard(target, nextColumn)}
               onDropCard={(card, placement, displayCards) => {
@@ -459,6 +665,8 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
                 void handleMoveCard(card, placement.column, beforeCardId);
               }}
               onDelete={setDeletingCard}
+              onArchive={(card) => void setArchived(card, true)}
+              onRestore={(card) => void setArchived(card, false)}
               onStartThread={canStartThread ? (card) => void startThread(card) : undefined}
               onMarkReviewed={(card) => void markReviewed(card)}
               onMarkDone={(card) => void markDone(card)}
@@ -469,6 +677,12 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
 
       {dialogState !== null ? (
         <ProjectBoardCardDialog
+          environmentId={environmentId}
+          liveCard={
+            dialogState.mode === "edit"
+              ? (committedCards.find((candidate) => candidate.id === dialogState.card.id) ?? null)
+              : null
+          }
           key={`${dialogState.mode}:${dialogState.mode === "edit" ? dialogState.card.id : dialogState.column}:${dialogSession}`}
           open
           onOpenChange={(open) => {
@@ -495,6 +709,16 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
           if (!open) setDeletingCard(null);
         }}
         onConfirm={() => void handleConfirmDelete()}
+      />
+
+      <ProjectBoardArchiveAllDialog
+        count={visibleNonArchivedDoneCards.length}
+        open={archiveAllOpen}
+        pending={archiveAllPending}
+        onOpenChange={(open) => {
+          if (!open) setArchiveAllOpen(false);
+        }}
+        onConfirm={() => void handleConfirmArchiveAll()}
       />
     </SidebarInset>
   );

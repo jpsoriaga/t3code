@@ -3,6 +3,8 @@ import {
   AuthOrchestrationOperateScope,
   EnvironmentId,
   ProjectBoardCardId,
+  ProjectBoardCardNotFoundError,
+  ProjectBoardChecklistItemId,
   ProjectBoardInvalidMoveError,
   ProjectBoardProjectNotFoundError,
   ProjectBoardThreadNotInProjectError,
@@ -29,12 +31,20 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import {
+  applyProjectBoardArchiveEdits,
+  applyProjectBoardChecklistEdits,
   applyProjectBoardMoves,
   applyProjectBoardProjectMoves,
   createProjectBoardEnvironmentAtoms,
+  formatProjectBoardMarkdown,
+  isProjectBoardCardArchived,
+  parseMarkdownChecklist,
+  parseProjectBoardQuickAdd,
   isProjectBoardCardReadyToReview,
   placeProjectBoardCard,
+  projectBoardCardMatchesSearch,
   projectBoardCardThreadPrompt,
+  stripMarkdown,
 } from "./projectBoard.ts";
 
 vi.mock("./session.ts", () => ({
@@ -62,6 +72,9 @@ const card = (id: string, column: ProjectBoardColumn, updatedAt = "2026-01-01T00
     reviewedAt: null,
     priority: "none",
     labels: [],
+    checklist: [],
+    doneAt: null,
+    archivedAt: null,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt,
   }) as ProjectBoardCard;
@@ -157,6 +170,8 @@ const makeHarness = Effect.fn("TestProjectBoard.makeHarness")(function* () {
       ProjectBoardCard,
       ProjectBoardThreadNotInProjectError
     >,
+    editChecklist: Effect.never as Effect.Effect<ProjectBoardCard, ProjectBoardCardNotFoundError>,
+    setArchived: Effect.never as Effect.Effect<ProjectBoardCard, ProjectBoardCardNotFoundError>,
   };
   const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
     target: new BearerConnectionTarget({
@@ -186,6 +201,8 @@ const makeHarness = Effect.fn("TestProjectBoard.makeHarness")(function* () {
             Effect.suspend(() => server.moveToProject),
           [WS_METHODS.projectBoardLinkStartedThread]: () =>
             Effect.suspend(() => server.linkStartedThread),
+          [WS_METHODS.projectBoardEditChecklist]: () => Effect.suspend(() => server.editChecklist),
+          [WS_METHODS.projectBoardSetArchived]: () => Effect.suspend(() => server.setArchived),
         },
       } as unknown as RpcSession),
     ),
@@ -228,6 +245,10 @@ const makeHarness = Effect.fn("TestProjectBoard.makeHarness")(function* () {
   const countsQuery = atoms.openCardCounts({ environmentId: ENVIRONMENT_ID, input: {} });
   const pending = atoms.pendingMoves(ENVIRONMENT_ID);
   const pendingProject = atoms.pendingProjectMoves(ENVIRONMENT_ID);
+  const pendingChecklist = atoms.pendingChecklistEdits(ENVIRONMENT_ID);
+  const pendingArchive = atoms.pendingArchiveEdits(ENVIRONMENT_ID);
+  registry.mount(pendingChecklist);
+  registry.mount(pendingArchive);
   registry.mount(query);
   registry.mount(otherQuery);
   registry.mount(allQuery);
@@ -279,9 +300,43 @@ const makeHarness = Effect.fn("TestProjectBoard.makeHarness")(function* () {
         input: { projectId: PROJECT_ID, cardId: id("a"), threadId: THREAD_ID },
       })
       .pipe(Effect.exit, Effect.forkChild({ startImmediately: true }));
+  const checklistShown = () =>
+    applyProjectBoardChecklistEdits(
+      registry.get(query).pipe(AsyncResult.getOrThrow).cards,
+      registry.get(pendingChecklist),
+    )[0]!.checklist;
+  const tick = (done: boolean) =>
+    atoms.editChecklist
+      .run(registry, {
+        environmentId: ENVIRONMENT_ID,
+        input: {
+          projectId: PROJECT_ID,
+          cardId: id("a"),
+          edit: { _tag: "update", itemId: ProjectBoardChecklistItemId.make("step"), done },
+        },
+      })
+      .pipe(Effect.exit, Effect.forkChild({ startImmediately: true }));
+  const archiveShown = (cardIdToRead: ProjectBoardCardId) =>
+    applyProjectBoardArchiveEdits(
+      registry.get(query).pipe(AsyncResult.getOrThrow).cards,
+      registry.get(pendingArchive),
+    ).find((item) => item.id === cardIdToRead)!;
+  const setArchived = (cardIdToEdit: ProjectBoardCardId, archived: boolean) =>
+    atoms.setArchived
+      .run(registry, {
+        environmentId: ENVIRONMENT_ID,
+        input: { projectId: PROJECT_ID, cardId: cardIdToEdit, archived },
+      })
+      .pipe(Effect.exit, Effect.forkChild({ startImmediately: true }));
   return {
     server,
     registry,
+    pendingChecklist,
+    pendingArchive,
+    checklistShown,
+    archiveShown,
+    tick,
+    setArchived,
     query,
     otherQuery,
     allQuery,
@@ -342,6 +397,81 @@ describe("linkStartedThread", () => {
   );
 });
 
+describe("editChecklist", () => {
+  const step = { id: ProjectBoardChecklistItemId.make("step"), text: "Step", done: false };
+  const withStep = (updatedAt?: string, done = false) =>
+    ({ ...card("a", "todo", updatedAt), checklist: [{ ...step, done }] }) as ProjectBoardCard;
+
+  it.effect("shows a tick before the reply and keeps it until a newer list arrives", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      h.server.cards = [withStep(), ...BOARD.slice(1)];
+      h.registry.refresh(h.query);
+      yield* h.read();
+      const reply = yield* Deferred.make<void>();
+      h.server.editChecklist = Deferred.await(reply).pipe(
+        Effect.as(withStep("2026-01-02T00:00:00.000Z", true)),
+      );
+      const fiber = yield* h.tick(true);
+      expect(h.checklistShown()).toEqual([{ ...step, done: true }]);
+
+      yield* Deferred.succeed(reply, undefined);
+      expect(Exit.isSuccess(yield* Fiber.join(fiber))).toBe(true);
+      expect(h.registry.get(h.pendingChecklist)).toEqual([
+        expect.objectContaining({ confirmedAt: "2026-01-02T00:00:00.000Z" }),
+      ]);
+      expect(h.checklistShown()).toEqual([{ ...step, done: true }]);
+
+      h.server.cards = [withStep("2026-01-02T00:00:00.000Z", true), ...BOARD.slice(1)];
+      h.registry.refresh(h.query);
+      yield* h.read();
+      expect(h.registry.get(h.pendingChecklist)).toEqual([]);
+      expect(h.checklistShown()).toEqual([{ ...step, done: true }]);
+    }),
+  );
+
+  it.effect("unticks the item again when the server rejects the edit", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      h.server.cards = [withStep(), ...BOARD.slice(1)];
+      h.registry.refresh(h.query);
+      yield* h.read();
+      const reply = yield* Deferred.make<void>();
+      h.server.editChecklist = Deferred.await(reply).pipe(
+        Effect.andThen(Effect.fail(new ProjectBoardCardNotFoundError({ cardId: id("a") }))),
+      );
+      const fiber = yield* h.tick(true);
+      expect(h.checklistShown()).toEqual([{ ...step, done: true }]);
+
+      yield* Deferred.succeed(reply, undefined);
+      expect(Exit.isFailure(yield* Fiber.join(fiber))).toBe(true);
+      expect(h.registry.get(h.pendingChecklist)).toEqual([]);
+      expect(h.checklistShown()).toEqual([step]);
+    }),
+  );
+});
+
+describe("parseMarkdownChecklist", () => {
+  it("reads open and done task-list lines, skipping everything else", () => {
+    expect(
+      parseMarkdownChecklist(
+        ["## Plan", "- [ ] Write the test", "  * [x] Reproduce", "1. [X] Ship it", "plain"].join(
+          "\r\n",
+        ),
+      ),
+    ).toEqual([
+      { text: "Write the test", done: false },
+      { text: "Reproduce", done: true },
+      { text: "Ship it", done: true },
+    ]);
+  });
+
+  it("returns null for text without task-list lines or with empty items", () => {
+    expect(parseMarkdownChecklist("Just a sentence")).toBeNull();
+    expect(parseMarkdownChecklist("- plain bullet\n- [ ]   ")).toBeNull();
+  });
+});
+
 describe("isProjectBoardCardReadyToReview", () => {
   const linked = {
     threadId: THREAD_ID,
@@ -384,6 +514,227 @@ describe("projectBoardCardThreadPrompt", () => {
     expect(projectBoardCardThreadPrompt({ title: "T", notes: "N", prompt: "  " })).toBe("T\n\nN");
     expect(projectBoardCardThreadPrompt({ title: "T", notes: null, prompt: null })).toBe("T");
   });
+});
+
+describe("parseProjectBoardQuickAdd", () => {
+  it("extracts #labels and priority tokens and collapses title whitespace", () => {
+    expect(parseProjectBoardQuickAdd("  Fix   login #Bug !low #ui #bug !HIGH  ")).toEqual({
+      title: "Fix login",
+      labels: ["Bug", "ui"],
+      priority: "high",
+    });
+    expect(parseProjectBoardQuickAdd("Ship docs !med")).toEqual({
+      title: "Ship docs",
+      labels: [],
+      priority: "medium",
+    });
+    expect(parseProjectBoardQuickAdd("Check !unknown #a #b #c #d #e #f")).toEqual({
+      title: "Check !unknown",
+      labels: ["a", "b", "c", "d", "e"],
+      priority: "none",
+    });
+  });
+
+  it("returns null when no title remains", () => {
+    expect(parseProjectBoardQuickAdd("   ")).toBeNull();
+    expect(parseProjectBoardQuickAdd("#bug !high")).toBeNull();
+  });
+});
+
+describe("stripMarkdown", () => {
+  it("strips headings, emphasis, code fences, links, lists, blockquotes and tables", () => {
+    const md = [
+      "# Heading",
+      "Some **bold** and *italic* and `inline` with [link](https://example.com) and ![alt](img.png)",
+      "> quoted line",
+      "- [x] task item",
+      "1. numbered item",
+      "```ts",
+      "const x = 1;",
+      "```",
+      "| Col A | Col B |",
+      "| --- | --- |",
+      "| val 1 | val 2 |",
+    ].join("\n");
+    expect(stripMarkdown(md)).toBe(
+      "Heading Some bold and italic and inline with link and alt quoted line task item numbered item const x = 1; Col A Col B val 1 val 2",
+    );
+  });
+});
+
+describe("projectBoardCardMatchesSearch", () => {
+  const sample = {
+    title: "Fix OAuth callback",
+    notes: "Check **token refresh** flow",
+    labels: ["Backend", "Auth"],
+    checklist: [{ id: ProjectBoardChecklistItemId.make("c1"), text: "Add PKCE test", done: false }],
+  };
+
+  it("matches case-insensitively across title, stripped notes, labels, and checklist", () => {
+    expect(projectBoardCardMatchesSearch(sample, "")).toBe(true);
+    expect(projectBoardCardMatchesSearch(sample, "oauth")).toBe(true);
+    expect(projectBoardCardMatchesSearch(sample, "token refresh")).toBe(true);
+    expect(projectBoardCardMatchesSearch(sample, "auth")).toBe(true);
+    expect(projectBoardCardMatchesSearch(sample, "pkce")).toBe(true);
+    expect(projectBoardCardMatchesSearch(sample, "nonexistent")).toBe(false);
+  });
+});
+
+describe("isProjectBoardCardArchived", () => {
+  const now = Date.parse("2026-01-15T00:00:00.000Z");
+
+  it("treats manually archived cards and 7-day-old done cards as archived", () => {
+    expect(
+      isProjectBoardCardArchived(
+        {
+          column: "done",
+          doneAt: "2026-01-14T00:00:00.000Z",
+          archivedAt: "2026-01-14T12:00:00.000Z",
+        },
+        now,
+      ),
+    ).toBe(true);
+    expect(
+      isProjectBoardCardArchived(
+        { column: "done", doneAt: "2026-01-08T00:00:00.000Z", archivedAt: null },
+        now,
+      ),
+    ).toBe(true);
+    expect(
+      isProjectBoardCardArchived(
+        { column: "done", doneAt: "2026-01-08T00:00:01.000Z", archivedAt: null },
+        now,
+      ),
+    ).toBe(false);
+    expect(
+      isProjectBoardCardArchived(
+        {
+          column: "todo",
+          doneAt: "2026-01-01T00:00:00.000Z",
+          archivedAt: "2026-01-01T00:00:00.000Z",
+        },
+        now,
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("formatProjectBoardMarkdown", () => {
+  const item = ProjectBoardChecklistItemId.make;
+  const todoCard: ProjectBoardCard = {
+    ...card("c1", "todo"),
+    title: "Fix login",
+    priority: "high",
+    labels: ["bug", "ui"],
+    prompt: "Secret agent prompt that must not appear",
+    notes: "# Heading\nLine **two**\nLine three\nLine four",
+    checklist: [
+      { id: item("1"), text: "A", done: true },
+      { id: item("2"), text: "B", done: false },
+    ],
+    threadId: THREAD_ID,
+  };
+  const doneCard: ProjectBoardCard = {
+    ...card("c2", "done"),
+    title: "Ship v1",
+  };
+  const otherCard: ProjectBoardCard = {
+    ...card("c3", "doing"),
+    projectId: OTHER_PROJECT_ID,
+    title: "Beta task",
+  };
+
+  it("formats a single project board with metadata, stripped notes, and empty columns", () => {
+    const md = formatProjectBoardMarkdown({
+      cards: [todoCard, doneCard],
+      threadsById: new Map([[THREAD_ID, { title: "Login thread", status: "running" }]]),
+    });
+    expect(md).toBe(
+      [
+        "## To do",
+        "- [ ] Fix login (high, #bug, #ui, checklist 1/2, thread: Login thread · running)",
+        "  Heading",
+        "  Line two",
+        "  Line three",
+        "",
+        "## Doing",
+        "_No cards_",
+        "",
+        "## Done",
+        "- [x] Ship v1",
+      ].join("\n"),
+    );
+    expect(md).not.toContain("Secret agent prompt");
+    expect(md).not.toContain("Line four");
+  });
+
+  it("formats an all-projects board grouped by project and omits empty projects", () => {
+    const md = formatProjectBoardMarkdown({
+      cards: [doneCard, otherCard],
+      projects: [
+        { id: PROJECT_ID, title: "Alpha" },
+        { id: ProjectId.make("empty-proj"), title: "Empty" },
+        { id: OTHER_PROJECT_ID, title: "Beta" },
+      ],
+    });
+    expect(md).toContain(
+      "# Alpha\n\n## To do\n_No cards_\n\n## Doing\n_No cards_\n\n## Done\n- [x] Ship v1",
+    );
+    expect(md).toContain(
+      "# Beta\n\n## To do\n_No cards_\n\n## Doing\n- [ ] Beta task\n\n## Done\n_No cards_",
+    );
+    expect(md).not.toContain("# Empty");
+  });
+});
+
+describe("setArchived", () => {
+  it.effect(
+    "archives optimistically, settles when a newer list arrives, and rolls back on failure",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        const reply = yield* Deferred.make<void>();
+        h.server.setArchived = Deferred.await(reply).pipe(
+          Effect.as({
+            ...card("d", "done", "2026-01-02T00:00:00.000Z"),
+            doneAt: "2026-01-01T00:00:00.000Z",
+            archivedAt: "2026-01-02T00:00:00.000Z",
+          }),
+        );
+        const fiber = yield* h.setArchived(id("d"), true);
+        expect(h.archiveShown(id("d")).archivedAt).not.toBeNull();
+
+        yield* Deferred.succeed(reply, undefined);
+        expect(Exit.isSuccess(yield* Fiber.join(fiber))).toBe(true);
+        expect(h.registry.get(h.pendingArchive)).toEqual([
+          expect.objectContaining({ cardId: id("d"), confirmedAt: "2026-01-02T00:00:00.000Z" }),
+        ]);
+
+        h.server.cards = [
+          ...BOARD.slice(0, 3),
+          {
+            ...card("d", "done", "2026-01-02T00:00:00.000Z"),
+            doneAt: "2026-01-01T00:00:00.000Z",
+            archivedAt: "2026-01-02T00:00:00.000Z",
+          },
+        ];
+        h.registry.refresh(h.query);
+        yield* h.read();
+        expect(h.registry.get(h.pendingArchive)).toEqual([]);
+
+        // Rollback on failure
+        const failReply = yield* Deferred.make<void>();
+        h.server.setArchived = Deferred.await(failReply).pipe(
+          Effect.andThen(Effect.fail(new ProjectBoardCardNotFoundError({ cardId: id("d") }))),
+        );
+        const failFiber = yield* h.setArchived(id("d"), false);
+        expect(h.archiveShown(id("d")).archivedAt).toBeNull();
+        yield* Deferred.succeed(failReply, undefined);
+        expect(Exit.isFailure(yield* Fiber.join(failFiber))).toBe(true);
+        expect(h.registry.get(h.pendingArchive)).toEqual([]);
+        expect(h.archiveShown(id("d")).archivedAt).toBe("2026-01-02T00:00:00.000Z");
+      }),
+  );
 });
 
 describe("moveCard", () => {

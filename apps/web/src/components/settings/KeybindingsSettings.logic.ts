@@ -568,6 +568,7 @@ const LATE_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "preview.focusUrl": msg("Preview: Focus URL"),
   "preview.find": msg("Preview: Find on Page"),
   "board.newCard": msg("Board: New Card"),
+  "board.search": msg("Board: Search"),
 };
 
 export function commandLabel(command: KeybindingCommand, resolve: MessageResolver = m): string {

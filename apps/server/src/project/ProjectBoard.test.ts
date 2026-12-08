@@ -9,6 +9,7 @@ import * as TestClock from "effect/testing/TestClock";
 import {
   ProjectBoardCardId,
   ProjectBoardCardLabels,
+  ProjectBoardChecklistItemId,
   ProjectId,
   ThreadId,
   type OrchestrationV2ThreadShell,
@@ -700,6 +701,234 @@ describe("ProjectBoard.deleteCard", () => {
   );
 });
 
+describe("ProjectBoard.editChecklist", () => {
+  const item = ProjectBoardChecklistItemId.make;
+
+  it.effect("creates a card with a checklist and gives each item its own id", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const created = yield* board.createCard({
+        projectId: PROJECT,
+        column: "todo",
+        title: "With steps",
+        checklist: [
+          { text: "Write the test", done: true },
+          { text: "Fix the bug", done: false },
+        ],
+      });
+      expect(created.checklist.map(({ text, done }) => ({ text, done }))).toEqual([
+        { text: "Write the test", done: true },
+        { text: "Fix the bug", done: false },
+      ]);
+      expect(new Set(created.checklist.map((entry) => entry.id)).size).toBe(2);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("adds, ticks, renames, reorders and deletes items, leaving the rest of the card", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const created = yield* board.createCard({
+        projectId: PROJECT,
+        column: "doing",
+        title: "Steps",
+        notes: "Keep me",
+        labels: ["ui"],
+      });
+      yield* TestClock.adjust("1 second");
+      const added = yield* board.editChecklist({
+        cardId: created.id,
+        edit: {
+          _tag: "add",
+          items: [
+            { id: item("one"), text: "One", done: false },
+            { id: item("two"), text: "Two", done: false },
+            { id: item("three"), text: "Three", done: true },
+          ],
+        },
+      });
+      expect(added.updatedAt > created.updatedAt).toBe(true);
+      const ticked = yield* board.editChecklist({
+        cardId: created.id,
+        edit: { _tag: "update", itemId: item("one"), done: true },
+      });
+      const renamed = yield* board.editChecklist({
+        cardId: created.id,
+        edit: { _tag: "update", itemId: item("two"), text: "Two, renamed" },
+      });
+      const moved = yield* board.editChecklist({
+        cardId: created.id,
+        edit: { _tag: "move", itemId: item("three"), beforeItemId: item("one") },
+      });
+      const deleted = yield* board.editChecklist({
+        cardId: created.id,
+        edit: { _tag: "delete", itemId: item("one") },
+      });
+
+      expect(ticked.checklist[0]).toEqual({ id: item("one"), text: "One", done: true });
+      expect(renamed.checklist[1]).toEqual({ id: item("two"), text: "Two, renamed", done: false });
+      expect(moved.checklist.map((entry) => entry.id)).toEqual([
+        item("three"),
+        item("one"),
+        item("two"),
+      ]);
+      expect(deleted.checklist.map((entry) => entry.id)).toEqual([item("three"), item("two")]);
+      const [listed] = (yield* board.listCards({ projectId: PROJECT })).cards.filter(
+        (card) => card.id === created.id,
+      );
+      expect(listed).toMatchObject({
+        notes: "Keep me",
+        labels: ["ui"],
+        column: "doing",
+        checklist: deleted.checklist,
+      });
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("ignores edits to an item another device already deleted", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const created = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "A" });
+      const unchanged = yield* board.editChecklist({
+        cardId: created.id,
+        edit: { _tag: "update", itemId: item("gone"), done: true },
+      });
+      expect(unchanged).toEqual(created);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("caps a checklist at its item limit and rejects a missing card", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const created = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "Big" });
+      const many = (prefix: string) =>
+        Array.from({ length: 60 }, (_, index) => ({
+          id: item(`${prefix}-${index}`),
+          text: `Item ${index}`,
+          done: false,
+        }));
+      yield* board.editChecklist({ cardId: created.id, edit: { _tag: "add", items: many("a") } });
+      const full = yield* board.editChecklist({
+        cardId: created.id,
+        edit: { _tag: "add", items: many("b") },
+      });
+      const missing = yield* board
+        .editChecklist({ cardId: MISSING_CARD, edit: { _tag: "delete", itemId: item("x") } })
+        .pipe(Effect.flip);
+
+      expect(full.checklist).toHaveLength(100);
+      expect(missing._tag).toBe("ProjectBoardCardNotFoundError");
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("ProjectBoard.setArchived and doneAt lifecycle", () => {
+  it.effect(
+    "stamps doneAt on entering Done, keeps it within Done and across projects, and clears on leave",
+    () =>
+      Effect.gen(function* () {
+        const board = yield* ProjectBoard.ProjectBoard;
+        const createdInDone = yield* board.createCard({
+          projectId: PROJECT,
+          column: "done",
+          title: "Already done",
+        });
+        expect(createdInDone.doneAt).toBe(createdInDone.createdAt);
+        expect(createdInDone.archivedAt).toBeNull();
+
+        const todo = yield* board.createCard({
+          projectId: PROJECT,
+          column: "todo",
+          title: "Work item",
+        });
+        expect(todo.doneAt).toBeNull();
+
+        yield* TestClock.adjust("10 seconds");
+        const movedToDone = yield* board.moveCard({
+          cardId: todo.id,
+          column: "done",
+          beforeCardId: null,
+        });
+        expect(movedToDone.doneAt).toBe(movedToDone.updatedAt);
+
+        // Reordering within Done preserves doneAt
+        yield* TestClock.adjust("10 seconds");
+        const reorderedInDone = yield* board.moveCard({
+          cardId: todo.id,
+          column: "done",
+          beforeCardId: createdInDone.id,
+        });
+        expect(reorderedInDone.doneAt).toBe(movedToDone.doneAt);
+
+        // Moving to another project keeps the column and doneAt
+        yield* TestClock.adjust("10 seconds");
+        const movedProject = yield* board.moveCardToProject({
+          cardId: todo.id,
+          projectId: OTHER_PROJECT,
+        });
+        expect(movedProject.column).toBe("done");
+        expect(movedProject.doneAt).toBe(movedToDone.doneAt);
+
+        // Leaving Done clears doneAt and archivedAt
+        const archived = yield* board.setArchived({ cardId: todo.id, archived: true });
+        expect(archived.archivedAt).not.toBeNull();
+        yield* TestClock.adjust("10 seconds");
+        const backToDoing = yield* board.moveCard({
+          cardId: todo.id,
+          column: "doing",
+          beforeCardId: null,
+        });
+        expect(backToDoing.doneAt).toBeNull();
+        expect(backToDoing.archivedAt).toBeNull();
+
+        // linkStartedThread moves a Done card to Doing and clears doneAt/archivedAt
+        const archivedDone = yield* board.setArchived({ cardId: createdInDone.id, archived: true });
+        expect(archivedDone.archivedAt).not.toBeNull();
+        const linked = yield* board.linkStartedThread({
+          cardId: createdInDone.id,
+          threadId: THREAD,
+        });
+        expect(linked.column).toBe("doing");
+        expect(linked.doneAt).toBeNull();
+        expect(linked.archivedAt).toBeNull();
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "archives Done cards, rejects non-Done or missing cards, and re-stamps doneAt on restore",
+    () =>
+      Effect.gen(function* () {
+        const board = yield* ProjectBoard.ProjectBoard;
+        const todo = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "Open" });
+        const done = yield* board.createCard({
+          projectId: PROJECT,
+          column: "done",
+          title: "Shipped",
+        });
+
+        const notDone = yield* board
+          .setArchived({ cardId: todo.id, archived: true })
+          .pipe(Effect.flip);
+        expect(notDone._tag).toBe("ProjectBoardCardNotDoneError");
+
+        const missing = yield* board
+          .setArchived({ cardId: MISSING_CARD, archived: true })
+          .pipe(Effect.flip);
+        expect(missing._tag).toBe("ProjectBoardCardNotFoundError");
+
+        yield* TestClock.adjust("5 seconds");
+        const archived = yield* board.setArchived({ cardId: done.id, archived: true });
+        expect(archived.archivedAt).toBe(archived.updatedAt);
+        expect(archived.doneAt).toBe(done.doneAt);
+
+        yield* TestClock.adjust("8 days");
+        const restored = yield* board.setArchived({ cardId: done.id, archived: false });
+        expect(restored.archivedAt).toBeNull();
+        expect(restored.doneAt).toBe(restored.updatedAt);
+        expect(restored.doneAt! > done.doneAt!).toBe(true);
+      }).pipe(Effect.provide(layer)),
+  );
+});
+
 describe("ProjectBoardCardsRepository schema", () => {
   it.effect("drops the ledger row early builds recorded as migration 128", () =>
     Effect.gen(function* () {
@@ -733,17 +962,22 @@ describe("ProjectBoardCardsRepository schema", () => {
         INSERT INTO project_board_cards (
           card_id, project_id, column_key, position, title, notes, thread_id, created_at, updated_at
         )
-        VALUES (
-          'legacy-1', 'project-a', 'todo', 1024, 'Legacy card', NULL, NULL,
-          '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
-        )
+        VALUES
+          (
+            'legacy-1', 'project-a', 'todo', 1024, 'Legacy card', NULL, NULL,
+            '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
+          ),
+          (
+            'legacy-done', 'project-a', 'done', 1024, 'Legacy done card', NULL, NULL,
+            '2026-01-01T00:00:00.000Z', '2026-01-05T12:00:00.000Z'
+          )
       `;
 
       yield* Layer.build(ProjectBoardCards.layer);
       const ctx = yield* Layer.build(ProjectBoardCards.layer);
       const repo = yield* ProjectBoardCards.ProjectBoardCardsRepository.pipe(Effect.provide(ctx));
       const all = yield* repo.listAll();
-      expect(all).toHaveLength(1);
+      expect(all).toHaveLength(2);
       expect(all[0]).toMatchObject({
         id: ProjectBoardCardId.make("legacy-1"),
         priority: "none",
@@ -751,6 +985,14 @@ describe("ProjectBoardCardsRepository schema", () => {
         prompt: null,
         threadLinkedAt: null,
         reviewedAt: null,
+        checklist: [],
+        doneAt: null,
+        archivedAt: null,
+      });
+      expect(all[1]).toMatchObject({
+        id: ProjectBoardCardId.make("legacy-done"),
+        doneAt: "2026-01-05T12:00:00.000Z",
+        archivedAt: null,
       });
     }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
   );

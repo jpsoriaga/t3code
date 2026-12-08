@@ -239,6 +239,8 @@ import {
   ProjectBoardCardList,
   ProjectBoardCreateCardInput,
   ProjectBoardDeleteCardInput,
+  ProjectBoardEditChecklistInput,
+  ProjectBoardSetArchivedInput,
   ProjectBoardError,
   ProjectBoardListAllCardsInput,
   ProjectBoardLinkStartedThreadInput,
@@ -764,6 +766,8 @@ export const WS_METHODS = {
   projectBoardMoveCardToProject: "projectBoard.moveCardToProject",
   projectBoardLinkStartedThread: "projectBoard.linkStartedThread",
   projectBoardDeleteCard: "projectBoard.deleteCard",
+  projectBoardEditChecklist: "projectBoard.editChecklist",
+  projectBoardSetArchived: "projectBoard.setArchived",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
@@ -1711,6 +1715,18 @@ const WsProjectBoardLinkStartedThreadRpc = Rpc.make(WS_METHODS.projectBoardLinkS
 const WsProjectBoardDeleteCardRpc = Rpc.make(WS_METHODS.projectBoardDeleteCard, {
   payload: ProjectBoardDeleteCardInput,
   success: Schema.Void,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardEditChecklistRpc = Rpc.make(WS_METHODS.projectBoardEditChecklist, {
+  payload: ProjectBoardEditChecklistInput,
+  success: ProjectBoardCard,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardSetArchivedRpc = Rpc.make(WS_METHODS.projectBoardSetArchived, {
+  payload: ProjectBoardSetArchivedInput,
+  success: ProjectBoardCard,
   error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
 });
 
@@ -2707,6 +2723,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectBoardMoveCardToProjectRpc,
   WsProjectBoardLinkStartedThreadRpc,
   WsProjectBoardDeleteCardRpc,
+  WsProjectBoardEditChecklistRpc,
+  WsProjectBoardSetArchivedRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,

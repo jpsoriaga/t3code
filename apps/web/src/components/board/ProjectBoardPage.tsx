@@ -1,8 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
+  applyProjectBoardArchiveEdits,
+  applyProjectBoardChecklistEdits,
   applyProjectBoardMoves,
   applyProjectBoardProjectMoves,
+  isProjectBoardCardArchived,
+  projectBoardCardMatchesSearch,
+  type ParsedProjectBoardQuickAdd,
 } from "@t3tools/client-runtime/state/project-board";
 import {
   EnvironmentId,
@@ -14,9 +19,9 @@ import {
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { T, useGT } from "gt-react";
-import { CircleAlertIcon, KanbanIcon, LayoutGridIcon, PlusIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { T, useGT, Var } from "gt-react";
+import { CircleAlertIcon, KanbanIcon, LayoutGridIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
@@ -52,16 +57,25 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { ProjectBoardCardDialog, type ProjectBoardCardDraft } from "./ProjectBoardCardDialog";
 import type { ProjectBoardLinkedThread } from "./ProjectBoardCardItem";
-import { isBoardLinkedThreadReadyToReview } from "./boardPreferences";
+import { registerActiveBoardCopyHandler } from "./boardActionBus";
 import {
+  boardAllProjectsLastProjectStorageKey,
+  isBoardLinkedThreadReadyToReview,
+} from "./boardPreferences";
+import {
+  BoardCopyMarkdownButton,
   BoardMultiSelectFilter,
   BoardReadyToReviewBadge,
+  BoardSearchInput,
   collectBoardLabels,
   commandErrorMessage,
   filterCardsByLabels,
+  ProjectBoardArchiveAllDialog,
   ProjectBoardColumnsView,
   ProjectBoardDeleteDialog,
   ProjectBoardSkeleton,
+  useArchiveBoardCard,
+  useCopyBoardMarkdown,
   useReviewBoardCard,
   useSaveBoardCard,
 } from "./ProjectBoardShared";
@@ -72,6 +86,7 @@ type DialogState =
   | { readonly mode: "edit"; readonly card: ProjectBoardCard };
 
 const StringArraySchema = Schema.Array(Schema.String);
+const NullableProjectIdSchema = Schema.NullOr(ProjectId);
 
 export function ProjectBoardPage(props: {
   readonly environmentId: string;
@@ -105,12 +120,34 @@ export function ProjectBoardPage(props: {
   const pendingProjectMoves = useAtomValue(
     projectBoardEnvironment.pendingProjectMoves(environmentId),
   );
+  const pendingChecklistEdits = useAtomValue(
+    projectBoardEnvironment.pendingChecklistEdits(environmentId),
+  );
+  const pendingArchiveEdits = useAtomValue(
+    projectBoardEnvironment.pendingArchiveEdits(environmentId),
+  );
   const afterProjectMoves = applyProjectBoardProjectMoves(
-    query.data?.cards ?? [],
+    applyProjectBoardArchiveEdits(
+      applyProjectBoardChecklistEdits(query.data?.cards ?? [], pendingChecklistEdits),
+      pendingArchiveEdits,
+    ),
     pendingProjectMoves,
     projectId,
   );
   const committedCards = applyProjectBoardMoves(afterProjectMoves, pendingMoves);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const [showArchived, setShowArchived] = useLocalStorage(
+    `t3code:board-show-archived:${environmentId}:${projectId}`,
+    false,
+    Schema.Boolean,
+  );
+  const [, setStoredLastProjectId] = useLocalStorage(
+    boardAllProjectsLastProjectStorageKey(environmentId),
+    null,
+    NullableProjectIdSchema,
+  );
 
   const availableLabels = collectBoardLabels(committedCards);
   const [storedSelectedLabels, setStoredSelectedLabels] = useLocalStorage(
@@ -122,7 +159,21 @@ export function ProjectBoardPage(props: {
   const selectedLabels = storedSelectedLabels.filter((label) =>
     availableLabelKeys.has(label.toLowerCase()),
   );
-  const visibleCards = filterCardsByLabels(committedCards, selectedLabels);
+  const labelFilteredCards = filterCardsByLabels(committedCards, selectedLabels);
+  const trimmedSearch = searchQuery.trim();
+  const searchFilteredCards = trimmedSearch
+    ? labelFilteredCards.filter((card) => projectBoardCardMatchesSearch(card, trimmedSearch))
+    : labelFilteredCards;
+  const archivedDoneCount = searchFilteredCards.reduce(
+    (total, card) => total + (card.column === "done" && isProjectBoardCardArchived(card) ? 1 : 0),
+    0,
+  );
+  const visibleCards = showArchived
+    ? searchFilteredCards
+    : searchFilteredCards.filter((card) => !isProjectBoardCardArchived(card));
+  const visibleNonArchivedDoneCards = visibleCards.filter(
+    (card) => card.column === "done" && !isProjectBoardCardArchived(card),
+  );
 
   const hasMissingLinkedThread = committedCards.some(
     (card) => card.threadId !== null && !liveThreadsById.has(card.threadId),
@@ -156,12 +207,17 @@ export function ProjectBoardPage(props: {
     projectBoardEnvironment.moveCardToProject.permissionAtom(environmentId),
   );
   const canDelete = useAtomValue(projectBoardEnvironment.deleteCard.permissionAtom(environmentId));
+  const canArchive = useAtomValue(
+    projectBoardEnvironment.setArchived.permissionAtom(environmentId),
+  );
 
   const createCard = useAtomCommand(projectBoardEnvironment.createCard);
   const saveCard = useSaveBoardCard(environmentId);
   const { markReviewed, markDone } = useReviewBoardCard(environmentId);
+  const { setArchived, archiveAllDone } = useArchiveBoardCard(environmentId);
   const moveCard = useAtomCommand(projectBoardEnvironment.moveCard);
   const deleteCard = useAtomCommand(projectBoardEnvironment.deleteCard);
+  const copyBoard = useCopyBoardMarkdown({ cards: visibleCards, threadsById });
   const canStartThread = useAtomValue(
     projectBoardEnvironment.linkStartedThread.permissionAtom(environmentId),
   );
@@ -185,6 +241,8 @@ export function ProjectBoardPage(props: {
   const [submitting, setSubmitting] = useState(false);
   const [deletingCard, setDeletingCard] = useState<ProjectBoardCard | null>(null);
   const [deletePending, setDeletePending] = useState(false);
+  const [archiveAllOpen, setArchiveAllOpen] = useState(false);
+  const [archiveAllPending, setArchiveAllPending] = useState(false);
 
   function openCreateDialog(column: ProjectBoardColumn) {
     setDialogSession((count) => count + 1);
@@ -215,6 +273,15 @@ export function ProjectBoardPage(props: {
     clearOpenNewCardParam();
   }, [openNewCard]);
 
+  const onCopyBoardAction = useEffectEvent(() => {
+    copyBoard();
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the active board's copy-as-markdown handler for the command palette
+  useEffect(() => {
+    return registerActiveBoardCopyHandler(() => onCopyBoardAction());
+  }, []);
+
   const onBoardKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (
       event.defaultPrevented ||
@@ -222,9 +289,9 @@ export function ProjectBoardPage(props: {
       event.isComposing ||
       isCommandPaletteOpen() ||
       isModelPickerOpen() ||
-      !canCreate ||
       dialogState !== null ||
-      deletingCard !== null
+      deletingCard !== null ||
+      archiveAllOpen
     ) {
       return;
     }
@@ -239,13 +306,22 @@ export function ProjectBoardPage(props: {
     const command = resolveShortcutCommand(event, keybindings, {
       context: { boardPageOpen: true },
     });
-    if (command !== "board.newCard") return;
-    event.preventDefault();
-    event.stopPropagation();
-    openCreateDialog("todo");
+    if (command === "board.newCard") {
+      if (!canCreate) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openCreateDialog("todo");
+      return;
+    }
+    if (command === "board.search") {
+      if (committedCards.length === 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      searchInputRef.current?.focus();
+    }
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers a window keydown listener for the board.newCard shortcut
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers a window keydown listener for board shortcuts
   useEffect(() => {
     window.addEventListener("keydown", onBoardKeyDown);
     return () => {
@@ -279,6 +355,7 @@ export function ProjectBoardPage(props: {
           threadId: draft.threadId,
           priority: draft.priority,
           labels: draft.labels,
+          checklist: draft.checklist,
         },
       });
       setSubmitting(false);
@@ -290,6 +367,7 @@ export function ProjectBoardPage(props: {
         });
         return false;
       }
+      setStoredLastProjectId(projectId);
       return true;
     }
 
@@ -343,6 +421,41 @@ export function ProjectBoardPage(props: {
     setDeletingCard(null);
   }
 
+  async function handleQuickAdd(
+    column: ProjectBoardColumn,
+    parsed: ParsedProjectBoardQuickAdd,
+  ): Promise<boolean> {
+    const result = await createCard({
+      environmentId,
+      input: {
+        projectId,
+        column,
+        title: parsed.title,
+        priority: parsed.priority,
+        labels: parsed.labels,
+      },
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not add card`,
+        description: commandErrorMessage(result, gt`Failed to add card.`),
+      });
+      return false;
+    }
+    setStoredLastProjectId(projectId);
+    return true;
+  }
+
+  async function handleConfirmArchiveAll() {
+    setArchiveAllPending(true);
+    const archivedAll = await archiveAllDone(visibleNonArchivedDoneCards);
+    setArchiveAllPending(false);
+    if (archivedAll) {
+      setArchiveAllOpen(false);
+    }
+  }
+
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
@@ -366,11 +479,18 @@ export function ProjectBoardPage(props: {
           </WorkspaceBreadcrumb>
           <div className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]">
             <BoardReadyToReviewBadge count={readyCount} />
+            {committedCards.length > 0 ? (
+              <BoardSearchInput
+                value={searchQuery}
+                onChange={setSearchQuery}
+                inputRef={searchInputRef}
+              />
+            ) : null}
             <SharedTooltipTrigger
               render={
                 <Button
                   size="xs"
-                  variant="ghost-muted"
+                  variant="outline"
                   aria-label={gt`All projects`}
                   render={<Link to="/board/$environmentId" params={{ environmentId }} />}
                 />
@@ -382,6 +502,7 @@ export function ProjectBoardPage(props: {
                 <T>All projects</T>
               </span>
             </SharedTooltipTrigger>
+            {committedCards.length > 0 ? <BoardCopyMarkdownButton onClick={copyBoard} /> : null}
             {committedCards.length > 0 ? (
               <BoardMultiSelectFilter
                 icon="label"
@@ -460,23 +581,56 @@ export function ProjectBoardPage(props: {
                 ) : null}
               </Empty>
             </div>
+          ) : trimmedSearch.length > 0 && visibleCards.length === 0 ? (
+            <div className="flex flex-1 items-center justify-center p-6">
+              <Empty data-testid="project-board-search-empty">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <SearchIcon aria-hidden />
+                  </EmptyMedia>
+                  <EmptyTitle>
+                    <T>No cards match</T>
+                  </EmptyTitle>
+                  <EmptyDescription>
+                    <T>
+                      No cards match &ldquo;<Var>{trimmedSearch}</Var>&rdquo;.
+                    </T>
+                  </EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Button variant="outline" size="sm" onClick={() => setSearchQuery("")}>
+                    <T>Clear search</T>
+                  </Button>
+                </EmptyContent>
+              </Empty>
+            </div>
           ) : (
             <ProjectBoardColumnsView
               environmentId={environmentId}
               committedCards={visibleCards}
+              archivedDoneCount={archivedDoneCount}
+              showArchived={showArchived}
+              onToggleShowArchived={() => setShowArchived((current) => !current)}
+              onArchiveAllDone={() => setArchiveAllOpen(true)}
+              searchQuery={searchQuery}
               threadsById={threadsById}
               providerEntryByInstanceId={providerEntryByInstanceId}
+              openOnClick
               canCreate={canCreate}
               canEdit={canEdit}
               canMove={canMove}
               canDelete={canDelete}
+              canArchive={canArchive}
               onCreate={openCreateDialog}
+              onQuickAdd={handleQuickAdd}
               onEdit={openEditDialog}
               onMove={(target, nextColumn) => void handleMoveCard(target, nextColumn)}
               onDropCard={(card, placement) =>
                 void handleMoveCard(card, placement.column, placement.beforeCardId)
               }
               onDelete={setDeletingCard}
+              onArchive={(card) => void setArchived(card, true)}
+              onRestore={(card) => void setArchived(card, false)}
               onStartThread={canStartThread ? (card) => void startThread(card) : undefined}
               onMarkReviewed={(card) => void markReviewed(card)}
               onMarkDone={(card) => void markDone(card)}
@@ -487,6 +641,12 @@ export function ProjectBoardPage(props: {
 
       {dialogState !== null ? (
         <ProjectBoardCardDialog
+          environmentId={environmentId}
+          liveCard={
+            dialogState.mode === "edit"
+              ? (committedCards.find((candidate) => candidate.id === dialogState.card.id) ?? null)
+              : null
+          }
           key={`${dialogState.mode}:${dialogState.mode === "edit" ? dialogState.card.id : dialogState.column}:${dialogSession}`}
           open
           onOpenChange={(open) => {
@@ -511,6 +671,16 @@ export function ProjectBoardPage(props: {
           if (!open) setDeletingCard(null);
         }}
         onConfirm={() => void handleConfirmDelete()}
+      />
+
+      <ProjectBoardArchiveAllDialog
+        count={visibleNonArchivedDoneCards.length}
+        open={archiveAllOpen}
+        pending={archiveAllPending}
+        onOpenChange={(open) => {
+          if (!open) setArchiveAllOpen(false);
+        }}
+        onConfirm={() => void handleConfirmArchiveAll()}
       />
     </SidebarInset>
   );
