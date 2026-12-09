@@ -3356,8 +3356,6 @@ export const layerWsRpc = (
         [WS_METHODS.projectBoardMoveCard]: (input) => projectBoard.moveCard(input),
         [WS_METHODS.projectBoardMoveCardToProject]: (input) =>
           projectBoard.moveCardToProject(input),
-        [WS_METHODS.projectBoardLinkStartedThread]: (input) =>
-          projectBoard.linkStartedThread(input),
         [WS_METHODS.projectBoardDeleteCard]: (input) => projectBoard.deleteCard(input),
         [WS_METHODS.projectBoardEditChecklist]: (input) => projectBoard.editChecklist(input),
         [WS_METHODS.projectBoardSetArchived]: (input) => projectBoard.setArchived(input),
@@ -3367,6 +3365,18 @@ export const layerWsRpc = (
         [WS_METHODS.projectBoardRenameMilestone]: (input) => projectBoard.renameMilestone(input),
         [WS_METHODS.projectBoardMoveMilestone]: (input) => projectBoard.moveMilestone(input),
         [WS_METHODS.projectBoardDeleteMilestone]: (input) => projectBoard.deleteMilestone(input),
+        [WS_METHODS.projectBoardStartCard]: (input) => projectBoard.startCard(input),
+        [WS_METHODS.projectBoardGetCardDiffStats]: (input) => projectBoard.getCardDiffStats(input),
+        [WS_METHODS.projectBoardMergeCard]: (input) => projectBoard.mergeCard(input),
+        [WS_METHODS.projectBoardRemoveCardWorktree]: (input) =>
+          projectBoard.removeCardWorktree(input),
+        [WS_METHODS.projectBoardSendBackCard]: (input) => projectBoard.sendBackCard(input),
+        [WS_METHODS.projectBoardRetryCard]: (input) => projectBoard.retryCard(input),
+        [WS_METHODS.projectBoardQueueCards]: (input) => projectBoard.queueCards(input),
+        [WS_METHODS.projectBoardUnqueueCard]: (input) => projectBoard.unqueueCard(input),
+        [WS_METHODS.projectBoardSetConcurrencyLimit]: (input) =>
+          projectBoard.setConcurrencyLimit(input),
+        [WS_METHODS.projectBoardSubscribeChanges]: (_input) => projectBoard.subscribeChanges,
         [WS_METHODS.workspaceLayoutCommands]: (input) =>
           taskFolders.layoutCommands(input.projectId),
         // The one place an approval is recorded: a person's client session, behind the scope.

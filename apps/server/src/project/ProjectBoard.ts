@@ -8,12 +8,19 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import {
   applyProjectBoardChecklistEdit,
+  CommandId,
   defaultProjectBoardCardPrefix,
+  formatProjectBoardCardRef,
   isProjectBoardCardReadyToReview,
+  MessageId,
   openProjectBoardBlockers,
+  PROJECT_BOARD_DEFAULT_CONCURRENCY_LIMIT,
   projectBoardBlockersCreateCycle,
+  ProjectBoardActionError,
   ProjectBoardCardBlockedError,
   ProjectBoardCardId,
   ProjectBoardCardNotDoneError,
@@ -22,23 +29,29 @@ import {
   ProjectBoardDependencyCycleError,
   ProjectBoardInvalidBlockerError,
   ProjectBoardInvalidMoveError,
+  ProjectBoardMergeError,
   ProjectBoardMilestoneId,
   ProjectBoardMilestoneNotFoundError,
   ProjectBoardMilestoneNotInProjectError,
   ProjectBoardProjectNotFoundError,
   ProjectBoardStorageError,
   ProjectBoardThreadNotInProjectError,
+  ThreadId,
   type ProjectBoardCard,
+  type ProjectBoardCardDiffStats,
   type ProjectBoardCardList,
   type ProjectBoardCardPrefix,
+  type ProjectBoardChanged,
   type ProjectBoardCreateCardInput,
   type ProjectBoardCreateMilestoneInput,
   type ProjectBoardDeleteCardInput,
   type ProjectBoardDeleteMilestoneInput,
   type ProjectBoardEditChecklistInput,
   type ProjectBoardError,
-  type ProjectBoardLinkStartedThreadInput,
+  type ProjectBoardGetCardDiffStatsInput,
   type ProjectBoardListCardsInput,
+  type ProjectBoardMergeCardInput,
+  type ProjectBoardMergeCardResult,
   type ProjectBoardMilestone,
   type ProjectBoardMoveCardInput,
   type ProjectBoardMoveCardToProjectInput,
@@ -46,17 +59,25 @@ import {
   type ProjectBoardOpenCardCounts,
   type ProjectBoardProjectSettings,
   type ProjectBoardProjectSettingsList,
+  type ProjectBoardQueueCardsInput,
+  type ProjectBoardRemoveCardWorktreeInput,
   type ProjectBoardRenameMilestoneInput,
+  type ProjectBoardRetryCardInput,
+  type ProjectBoardSendBackCardInput,
   type ProjectBoardSetArchivedInput,
   type ProjectBoardSetCardPrefixInput,
+  type ProjectBoardSetConcurrencyLimitInput,
+  type ProjectBoardStartCardInput,
+  type ProjectBoardUnqueueCardInput,
   type ProjectBoardUpdateCardInput,
   type ProjectId,
-  type ThreadId,
 } from "@t3tools/contracts";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectBoardCards from "../persistence/ProjectBoardCards.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 
 export class ProjectBoard extends Context.Service<
   ProjectBoard,
@@ -77,10 +98,6 @@ export class ProjectBoard extends Context.Service<
     ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
     readonly moveCardToProject: (
       input: ProjectBoardMoveCardToProjectInput,
-    ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
-    /** Links a thread just started from the card and moves the card to the bottom of Building. */
-    readonly linkStartedThread: (
-      input: ProjectBoardLinkStartedThreadInput,
     ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
     readonly deleteCard: (
       input: ProjectBoardDeleteCardInput,
@@ -112,8 +129,60 @@ export class ProjectBoard extends Context.Service<
     readonly deleteMilestone: (
       input: ProjectBoardDeleteMilestoneInput,
     ) => Effect.Effect<void, ProjectBoardError>;
+    /** Asks the server to start the card's agent; `ProjectBoardFactory` does the launch. */
+    readonly startCard: (
+      input: ProjectBoardStartCardInput,
+    ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
+    readonly getCardDiffStats: (
+      input: ProjectBoardGetCardDiffStatsInput,
+    ) => Effect.Effect<ProjectBoardCardDiffStats | null, ProjectBoardError>;
+    readonly mergeCard: (
+      input: ProjectBoardMergeCardInput,
+    ) => Effect.Effect<ProjectBoardMergeCardResult, ProjectBoardError>;
+    readonly removeCardWorktree: (
+      input: ProjectBoardRemoveCardWorktreeInput,
+    ) => Effect.Effect<void, ProjectBoardError>;
+    readonly sendBackCard: (
+      input: ProjectBoardSendBackCardInput,
+    ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
+    readonly retryCard: (
+      input: ProjectBoardRetryCardInput,
+    ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
+    readonly queueCards: (
+      input: ProjectBoardQueueCardsInput,
+    ) => Effect.Effect<ProjectBoardCardList, ProjectBoardError>;
+    readonly unqueueCard: (
+      input: ProjectBoardUnqueueCardInput,
+    ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
+    readonly setConcurrencyLimit: (
+      input: ProjectBoardSetConcurrencyLimitInput,
+    ) => Effect.Effect<ProjectBoardProjectSettings, ProjectBoardError>;
+    /** Emits the current revision, then a new one after every change to any board. */
+    readonly subscribeChanges: Stream.Stream<ProjectBoardChanged>;
+    /** Stores the worktree branch a pending launch chose. None once the card no longer waits on it. */
+    readonly recordLaunchBranch: (input: {
+      readonly cardId: ProjectBoardCardId;
+      readonly threadId: ThreadId;
+      readonly branch: string;
+      readonly baseBranch: string;
+    }) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardError>;
+    /** Ends a pending launch, as failed when `error` is set. */
+    readonly finishLaunch: (input: {
+      readonly cardId: ProjectBoardCardId;
+      readonly threadId: ThreadId;
+      readonly error: string | null;
+    }) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardError>;
+    /** Moves a card whose agent finished to the bottom of Review, if it still waits in Building. */
+    readonly moveFinishedToReview: (input: {
+      readonly cardId: ProjectBoardCardId;
+      readonly threadId: ThreadId;
+    }) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardError>;
   }
 >()("t3/project/ProjectBoard") {}
+
+/** A started card's thread id; the attempt changes only when a card without a thread starts again. */
+const startedThreadId = (cardId: ProjectBoardCardId) => (attempt: number) =>
+  ThreadId.make(`project-board:${cardId}:${attempt}`);
 
 function normalizeLabels(labels: ReadonlyArray<string>): ReadonlyArray<string> {
   const seen = new Set<string>();
@@ -192,6 +261,8 @@ const make = Effect.gen(function* () {
   const cards = yield* ProjectBoardCards.ProjectBoardCardsRepository;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const projection = yield* ProjectionStore.ProjectionStoreV2;
+  const git = yield* GitVcsDriver.GitVcsDriver;
+  const threadManagement = yield* ThreadManagement.ThreadManagementService;
   const random = yield* SecureRandom.SecureRandom;
   // A failed migration must not take the whole server down; it is retried at the next start.
   yield* migrateLegacyDoingColumn(cards, projection).pipe(
@@ -207,6 +278,12 @@ const make = Effect.gen(function* () {
 
   const storageError = (operation: string) => (cause: unknown) =>
     new ProjectBoardStorageError({ operation, cause });
+
+  const revision = yield* SubscriptionRef.make(0);
+  const notifyChanged = SubscriptionRef.update(revision, (value) => value + 1);
+  /** Runs a mutation and tells subscribers the boards changed, whatever its outcome. */
+  const notifying = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.ensuring(effect, notifyChanged);
 
   const requireProject = Effect.fn("ProjectBoard.requireProject")(function* (projectId: ProjectId) {
     const project = yield* projects
@@ -381,6 +458,7 @@ const make = Effect.gen(function* () {
             : updatedAt;
       const reviewedAt =
         input.reviewed === undefined ? existing.reviewedAt : input.reviewed ? updatedAt : null;
+      const clearLaunch = threadId !== existing.threadId;
       const updated = yield* cards
         .update({
           cardId: input.cardId,
@@ -394,6 +472,7 @@ const make = Effect.gen(function* () {
           labels,
           milestoneId,
           ...(nextBlockedBy !== undefined ? { blockedBy: nextBlockedBy } : {}),
+          clearLaunch,
           updatedAt,
         })
         .pipe(Effect.mapError(storageError("ProjectBoard.updateCard")));
@@ -404,25 +483,30 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const requireUnblocked = Effect.fn("ProjectBoard.requireUnblocked")(function* (
+    card: ProjectBoardCard,
+  ) {
+    if (card.blockedBy.length === 0) return;
+    const projectCards = yield* cards
+      .listByProject(card.projectId)
+      .pipe(Effect.mapError(storageError("ProjectBoard.requireUnblocked")));
+    const cardsById = new Map(projectCards.map((candidate) => [candidate.id, candidate]));
+    const openBlockers = openProjectBoardBlockers(card, cardsById);
+    if (openBlockers.length > 0) {
+      return yield* new ProjectBoardCardBlockedError({
+        cardId: card.id,
+        blockerCardIds: openBlockers.map((blocker) => blocker.id),
+      });
+    }
+  });
+
   const moveCard: ProjectBoard["Service"]["moveCard"] = Effect.fn("ProjectBoard.moveCard")(
     function* (input) {
       const existing = yield* requireCard(input.cardId);
       if (input.milestoneId !== undefined && input.milestoneId !== null) {
         yield* requireMilestoneInProject(existing.projectId, input.milestoneId);
       }
-      if (input.column === "building" && existing.blockedBy.length > 0) {
-        const projectCards = yield* cards
-          .listByProject(existing.projectId)
-          .pipe(Effect.mapError(storageError("ProjectBoard.moveCard")));
-        const cardsById = new Map(projectCards.map((card) => [card.id, card]));
-        const openBlockers = openProjectBoardBlockers(existing, cardsById);
-        if (openBlockers.length > 0) {
-          return yield* new ProjectBoardCardBlockedError({
-            cardId: existing.id,
-            blockerCardIds: openBlockers.map((blocker) => blocker.id),
-          });
-        }
-      }
+      if (input.column === "building") yield* requireUnblocked(existing);
       const beforeCardId = input.beforeCardId ?? null;
       if (beforeCardId !== null) {
         const anchor = yield* cards
@@ -438,16 +522,22 @@ const make = Effect.gen(function* () {
         }
       }
       const updatedAt = DateTime.formatIso(yield* DateTime.now);
-      const moved = yield* cards
-        .move({
-          cardId: input.cardId,
-          projectId: existing.projectId,
-          column: input.column,
-          beforeCardId,
-          ...(input.milestoneId !== undefined ? { milestoneId: input.milestoneId } : {}),
-          updatedAt,
-        })
-        .pipe(Effect.mapError(storageError("ProjectBoard.moveCard")));
+      const move = {
+        cardId: input.cardId,
+        projectId: existing.projectId,
+        column: input.column,
+        beforeCardId,
+        ...(input.milestoneId !== undefined ? { milestoneId: input.milestoneId } : {}),
+        updatedAt,
+      };
+      // Dragging a card without an agent into Building starts one, on every client.
+      const starts =
+        input.column === "building" && existing.column !== "building" && existing.threadId === null;
+      const moved = yield* (
+        starts
+          ? cards.moveAndStart({ ...move, threadIdForAttempt: startedThreadId(existing.id) })
+          : cards.move(move)
+      ).pipe(Effect.mapError(storageError("ProjectBoard.moveCard")));
       if (Option.isNone(moved)) {
         return yield* new ProjectBoardCardNotFoundError({ cardId: input.cardId });
       }
@@ -469,21 +559,6 @@ const make = Effect.gen(function* () {
       return yield* new ProjectBoardCardNotFoundError({ cardId: input.cardId });
     }
     return moved.value;
-  });
-
-  const linkStartedThread: ProjectBoard["Service"]["linkStartedThread"] = Effect.fn(
-    "ProjectBoard.linkStartedThread",
-  )(function* (input) {
-    const existing = yield* requireCard(input.cardId);
-    yield* requireThreadInProject(existing.projectId, input.threadId);
-    const updatedAt = DateTime.formatIso(yield* DateTime.now);
-    const linked = yield* cards
-      .linkStartedThread({ cardId: input.cardId, threadId: input.threadId, updatedAt })
-      .pipe(Effect.mapError(storageError("ProjectBoard.linkStartedThread")));
-    if (Option.isNone(linked)) {
-      return yield* new ProjectBoardCardNotFoundError({ cardId: input.cardId });
-    }
-    return linked.value;
   });
 
   const deleteCard: ProjectBoard["Service"]["deleteCard"] = Effect.fn("ProjectBoard.deleteCard")(
@@ -552,9 +627,7 @@ const make = Effect.gen(function* () {
         .listAllMilestones()
         .pipe(Effect.mapError(storageError("ProjectBoard.listProjectSettings"))),
     ]);
-    const prefixByProject = new Map(
-      storedSettings.map((row) => [row.projectId, row.cardPrefix] as const),
-    );
+    const settingsByProject = new Map(storedSettings.map((row) => [row.projectId, row] as const));
     const milestonesByProject = new Map<ProjectId, ProjectBoardMilestone[]>();
     for (const milestone of allMilestones) {
       const list = milestonesByProject.get(milestone.projectId);
@@ -565,13 +638,15 @@ const make = Effect.gen(function* () {
       }
     }
     return {
-      projects: allProjects.map((project) => ({
-        projectId: project.projectId,
-        cardPrefix:
-          prefixByProject.get(project.projectId) ??
-          defaultProjectBoardCardPrefix(project.title ?? ""),
-        milestones: milestonesByProject.get(project.projectId) ?? [],
-      })),
+      projects: allProjects.map((project) => {
+        const stored = settingsByProject.get(project.projectId);
+        return {
+          projectId: project.projectId,
+          cardPrefix: stored?.cardPrefix ?? defaultProjectBoardCardPrefix(project.title ?? ""),
+          concurrencyLimit: stored?.concurrencyLimit ?? PROJECT_BOARD_DEFAULT_CONCURRENCY_LIMIT,
+          milestones: milestonesByProject.get(project.projectId) ?? [],
+        };
+      }),
     };
   });
 
@@ -583,12 +658,46 @@ const make = Effect.gen(function* () {
     yield* cards
       .setCardPrefix({ projectId: input.projectId, prefix })
       .pipe(Effect.mapError(storageError("ProjectBoard.setCardPrefix")));
-    const milestones = yield* cards
-      .listMilestonesByProject(input.projectId)
-      .pipe(Effect.mapError(storageError("ProjectBoard.setCardPrefix")));
+    const [storedSettings, milestones] = yield* Effect.all([
+      cards.listProjectSettings().pipe(Effect.mapError(storageError("ProjectBoard.setCardPrefix"))),
+      cards
+        .listMilestonesByProject(input.projectId)
+        .pipe(Effect.mapError(storageError("ProjectBoard.setCardPrefix"))),
+    ]);
+    const stored = storedSettings.find((row) => row.projectId === input.projectId);
     return {
       projectId: input.projectId,
       cardPrefix: prefix,
+      concurrencyLimit: stored?.concurrencyLimit ?? PROJECT_BOARD_DEFAULT_CONCURRENCY_LIMIT,
+      milestones,
+    };
+  });
+
+  const setConcurrencyLimit: ProjectBoard["Service"]["setConcurrencyLimit"] = Effect.fn(
+    "ProjectBoard.setConcurrencyLimit",
+  )(function* (input) {
+    const project = yield* requireProject(input.projectId);
+    const defaultPrefix = defaultProjectBoardCardPrefix(project.title ?? "");
+    yield* cards
+      .setConcurrencyLimit({
+        projectId: input.projectId,
+        defaultPrefix,
+        limit: input.limit,
+      })
+      .pipe(Effect.mapError(storageError("ProjectBoard.setConcurrencyLimit")));
+    const [storedSettings, milestones] = yield* Effect.all([
+      cards
+        .listProjectSettings()
+        .pipe(Effect.mapError(storageError("ProjectBoard.setConcurrencyLimit"))),
+      cards
+        .listMilestonesByProject(input.projectId)
+        .pipe(Effect.mapError(storageError("ProjectBoard.setConcurrencyLimit"))),
+    ]);
+    const stored = storedSettings.find((row) => row.projectId === input.projectId);
+    return {
+      projectId: input.projectId,
+      cardPrefix: stored?.cardPrefix ?? defaultPrefix,
+      concurrencyLimit: stored?.concurrencyLimit ?? input.limit,
       milestones,
     };
   });
@@ -667,24 +776,462 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const startCard: ProjectBoard["Service"]["startCard"] = Effect.fn("ProjectBoard.startCard")(
+    function* (input) {
+      const existing = yield* requireCard(input.cardId);
+      if (existing.threadId !== null && existing.launchState !== "failed") return existing;
+      if (existing.threadId === null) yield* requireUnblocked(existing);
+      const updatedAt = DateTime.formatIso(yield* DateTime.now);
+      const started = yield* cards
+        .requestStart({
+          cardId: input.cardId,
+          threadIdForAttempt: startedThreadId(existing.id),
+          updatedAt,
+        })
+        .pipe(Effect.mapError(storageError("ProjectBoard.startCard")));
+      if (Option.isNone(started)) {
+        return yield* new ProjectBoardCardNotFoundError({ cardId: input.cardId });
+      }
+      return started.value;
+    },
+  );
+
+  const recordLaunchBranch: ProjectBoard["Service"]["recordLaunchBranch"] = Effect.fn(
+    "ProjectBoard.recordLaunchBranch",
+  )(function* (input) {
+    const updatedAt = DateTime.formatIso(yield* DateTime.now);
+    return yield* cards
+      .recordLaunchBranch({ ...input, updatedAt })
+      .pipe(Effect.mapError(storageError("ProjectBoard.recordLaunchBranch")));
+  });
+
+  const finishLaunch: ProjectBoard["Service"]["finishLaunch"] = Effect.fn(
+    "ProjectBoard.finishLaunch",
+  )(function* (input) {
+    const updatedAt = DateTime.formatIso(yield* DateTime.now);
+    return yield* cards
+      .finishLaunch({ ...input, updatedAt })
+      .pipe(Effect.mapError(storageError("ProjectBoard.finishLaunch")));
+  });
+
+  const moveFinishedToReview: ProjectBoard["Service"]["moveFinishedToReview"] = Effect.fn(
+    "ProjectBoard.moveFinishedToReview",
+  )(function* (input) {
+    const updatedAt = DateTime.formatIso(yield* DateTime.now);
+    return yield* cards
+      .moveFinishedToReview({ ...input, updatedAt })
+      .pipe(Effect.mapError(storageError("ProjectBoard.moveFinishedToReview")));
+  });
+
+  const getCardDiffStats: ProjectBoard["Service"]["getCardDiffStats"] = Effect.fn(
+    "ProjectBoard.getCardDiffStats",
+  )(function* (input) {
+    const card = yield* requireCard(input.cardId);
+    if (card.branch === null || card.baseBranch === null || card.threadId === null) {
+      return null;
+    }
+    const shell = yield* projection
+      .getThreadShell(card.threadId)
+      .pipe(Effect.mapError(storageError("ProjectBoard.getCardDiffStats")));
+    const worktreePath = shell?.worktreePath ?? null;
+    if (worktreePath === null) return null;
+    // branch-range already diffs the merge base with baseBranch against the working tree + untracked files.
+    const preview = yield* git
+      .getReviewDiffPreview({
+        cwd: worktreePath,
+        baseRef: card.baseBranch,
+        sourceKind: "branch-range",
+        metadataOnly: true,
+      })
+      .pipe(Effect.orElseSucceed(() => null));
+    if (preview === null) return null;
+    const source =
+      preview.sources.find((entry) => entry.kind === "branch-range") ?? preview.sources[0] ?? null;
+    const files = source?.files ?? [];
+    const paths = new Set<string>();
+    let additions = 0;
+    let deletions = 0;
+    for (const file of files) {
+      paths.add(file.path);
+      additions += file.additions;
+      deletions += file.deletions;
+    }
+    return {
+      filesChanged: paths.size,
+      additions,
+      deletions,
+    };
+  });
+
+  const mergeCard: ProjectBoard["Service"]["mergeCard"] = Effect.fn("ProjectBoard.mergeCard")(
+    function* (input) {
+      const card = yield* requireCard(input.cardId);
+      if (card.column !== "review") {
+        return yield* new ProjectBoardMergeError({
+          reason: "Only cards in Review can be merged.",
+        });
+      }
+      if (card.branch === null || card.baseBranch === null || card.threadId === null) {
+        return yield* new ProjectBoardMergeError({
+          reason: "This card has no branch to merge.",
+        });
+      }
+      const shell = yield* projection
+        .getThreadShell(card.threadId)
+        .pipe(Effect.mapError(storageError("ProjectBoard.mergeCard")));
+      const worktreePath = shell?.worktreePath ?? null;
+      if (worktreePath === null) {
+        return yield* new ProjectBoardMergeError({
+          reason: "This card's worktree is no longer available.",
+        });
+      }
+      const project = yield* requireProject(card.projectId);
+      const workspaceRoot = project.workspaceRoot;
+
+      const mapMergeGitError = (fallback: string) => () =>
+        new ProjectBoardMergeError({ reason: fallback });
+
+      // 1. Auto-commit dirty worktree changes before merging.
+      const worktreeStatus = yield* git
+        .execute({
+          operation: "ProjectBoard.mergeCard.worktreeStatus",
+          cwd: worktreePath,
+          args: ["status", "--porcelain"],
+        })
+        .pipe(Effect.mapError(mapMergeGitError("Could not inspect the card's worktree.")));
+      if (worktreeStatus.stdout.trim().length > 0) {
+        yield* git
+          .execute({
+            operation: "ProjectBoard.mergeCard.worktreeAdd",
+            cwd: worktreePath,
+            args: ["add", "-A"],
+          })
+          .pipe(
+            Effect.mapError(mapMergeGitError("Could not stage changes in the card's worktree.")),
+          );
+        yield* git
+          .execute({
+            operation: "ProjectBoard.mergeCard.worktreeCommit",
+            cwd: worktreePath,
+            args: ["commit", "-m", `${formatProjectBoardCardRef(card)}: ${card.title}`],
+          })
+          .pipe(
+            Effect.mapError(mapMergeGitError("Could not commit changes in the card's worktree.")),
+          );
+      }
+
+      // 2. Verify project root is on baseBranch and has no tracked uncommitted changes.
+      const currentBranch = yield* git
+        .readCurrentBranch(workspaceRoot)
+        .pipe(
+          Effect.mapError(
+            mapMergeGitError(`Could not read the current branch in ${workspaceRoot}.`),
+          ),
+        );
+      if (currentBranch !== card.baseBranch) {
+        return yield* new ProjectBoardMergeError({
+          reason: `Switch ${workspaceRoot} to ${card.baseBranch} before merging`,
+        });
+      }
+      const rootStatus = yield* git
+        .execute({
+          operation: "ProjectBoard.mergeCard.rootStatus",
+          cwd: workspaceRoot,
+          args: ["status", "--porcelain", "--untracked-files=no"],
+        })
+        .pipe(Effect.mapError(mapMergeGitError(`Could not inspect ${workspaceRoot}.`)));
+      if (rootStatus.stdout.trim().length > 0) {
+        return yield* new ProjectBoardMergeError({
+          reason: `Commit or stash uncommitted changes in ${workspaceRoot} before merging.`,
+        });
+      }
+
+      // 3. Attempt merge --no-ff --no-edit <branch>.
+      const mergeResult = yield* git
+        .execute({
+          operation: "ProjectBoard.mergeCard.merge",
+          cwd: workspaceRoot,
+          args: ["merge", "--no-ff", "--no-edit", card.branch],
+          allowNonZeroExit: true,
+        })
+        .pipe(
+          Effect.mapError(
+            mapMergeGitError(`Could not merge ${card.branch} into ${card.baseBranch}.`),
+          ),
+        );
+
+      const updatedAt = DateTime.formatIso(yield* DateTime.now);
+      if (mergeResult.exitCode === 0) {
+        const moved = yield* cards
+          .completeMergeToDone({ cardId: card.id, updatedAt })
+          .pipe(Effect.mapError(storageError("ProjectBoard.mergeCard")));
+        if (Option.isNone(moved)) {
+          return yield* new ProjectBoardCardNotFoundError({ cardId: card.id });
+        }
+        return { status: "merged" } as const;
+      }
+
+      yield* git
+        .execute({
+          operation: "ProjectBoard.mergeCard.abort",
+          cwd: workspaceRoot,
+          args: ["merge", "--abort"],
+          allowNonZeroExit: true,
+        })
+        .pipe(
+          Effect.mapError(mapMergeGitError("Merge conflicted and could not be aborted cleanly.")),
+        );
+      const postAbortStatus = yield* git
+        .execute({
+          operation: "ProjectBoard.mergeCard.postAbortStatus",
+          cwd: workspaceRoot,
+          args: ["status", "--porcelain", "--untracked-files=no"],
+        })
+        .pipe(
+          Effect.mapError(
+            mapMergeGitError("Could not verify repository cleanliness after aborting merge."),
+          ),
+        );
+      if (postAbortStatus.stdout.trim().length > 0) {
+        return yield* new ProjectBoardMergeError({
+          reason: `Merge conflicted and ${workspaceRoot} still has uncommitted changes.`,
+        });
+      }
+      const marked = yield* cards
+        .setMergeConflict({ cardId: card.id, mergeConflictAt: updatedAt, updatedAt })
+        .pipe(Effect.mapError(storageError("ProjectBoard.mergeCard")));
+      if (Option.isNone(marked)) {
+        return yield* new ProjectBoardCardNotFoundError({ cardId: card.id });
+      }
+      return { status: "conflict" } as const;
+    },
+  );
+
+  const removeCardWorktree: ProjectBoard["Service"]["removeCardWorktree"] = Effect.fn(
+    "ProjectBoard.removeCardWorktree",
+  )(function* (input) {
+    const card = yield* requireCard(input.cardId);
+    if (card.column !== "done") {
+      return yield* new ProjectBoardActionError({
+        reason: "Only Done cards can have their worktree removed.",
+      });
+    }
+    if (card.threadId === null) {
+      return;
+    }
+    const shell = yield* projection
+      .getThreadShell(card.threadId)
+      .pipe(Effect.mapError(storageError("ProjectBoard.removeCardWorktree")));
+    const worktreePath = shell?.worktreePath ?? null;
+    if (worktreePath === null) {
+      return;
+    }
+    const project = yield* requireProject(card.projectId);
+    yield* git
+      .removeWorktree({
+        cwd: project.workspaceRoot,
+        path: worktreePath,
+        force: true,
+      })
+      .pipe(
+        Effect.mapError(
+          () => new ProjectBoardActionError({ reason: "Could not remove the card's worktree." }),
+        ),
+      );
+    yield* threadManagement
+      .dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make(`project-board:clear-worktree:${card.id}:${worktreePath}`),
+        threadId: card.threadId,
+        worktreePath: null,
+      })
+      .pipe(
+        Effect.mapError(
+          () =>
+            new ProjectBoardActionError({
+              reason: "Worktree was removed, but the thread metadata could not be updated.",
+            }),
+        ),
+      );
+  });
+
+  const sendBackCard: ProjectBoard["Service"]["sendBackCard"] = Effect.fn(
+    "ProjectBoard.sendBackCard",
+  )(function* (input) {
+    const card = yield* requireCard(input.cardId);
+    if (card.threadId === null) {
+      return yield* new ProjectBoardActionError({
+        reason: "This card has no linked thread.",
+      });
+    }
+    if (card.column !== "review") {
+      return yield* new ProjectBoardActionError({
+        reason: "Only cards in Review can be sent back.",
+      });
+    }
+    const counter = Option.getOrElse(
+      yield* cards
+        .getSendCounter(card.id)
+        .pipe(Effect.mapError(storageError("ProjectBoard.sendBackCard"))),
+      () => 0,
+    );
+    yield* threadManagement
+      .sendToThread({
+        projectId: card.projectId,
+        commandId: CommandId.make(`project-board:send-back:${card.id}:${counter}`),
+        threadId: card.threadId,
+        messageId: MessageId.make(`project-board:send-back-msg:${card.id}:${counter}`),
+        text: input.message,
+        attachments: [],
+        mode: "auto",
+        createdBy: "user",
+        creationSource: "server",
+      })
+      .pipe(
+        Effect.mapError(
+          () =>
+            new ProjectBoardActionError({
+              reason: "Could not send feedback to the linked thread.",
+            }),
+        ),
+      );
+    const updatedAt = DateTime.formatIso(yield* DateTime.now);
+    const moved = yield* cards
+      .moveSentBackToBuilding({ cardId: card.id, updatedAt })
+      .pipe(Effect.mapError(storageError("ProjectBoard.sendBackCard")));
+    if (Option.isNone(moved)) {
+      return yield* new ProjectBoardCardNotFoundError({ cardId: card.id });
+    }
+    return moved.value;
+  });
+
+  const retryCard: ProjectBoard["Service"]["retryCard"] = Effect.fn("ProjectBoard.retryCard")(
+    function* (input) {
+      const card = yield* requireCard(input.cardId);
+      if (card.launchState === "failed" || card.threadId === null) {
+        return yield* startCard({ cardId: card.id });
+      }
+      const snapshot = yield* projection
+        .getThreadSnapshot(card.threadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      const lastUserMessage =
+        snapshot?.projection.messages
+          .filter((msg) => msg.role === "user" && msg.text.trim().length > 0)
+          .at(-1) ?? null;
+      const updatedAt = DateTime.formatIso(yield* DateTime.now);
+      if (lastUserMessage !== null) {
+        const latestRunId = snapshot?.projection.runs.at(-1)?.id ?? null;
+        const counter = Option.getOrElse(
+          yield* cards
+            .getSendCounter(card.id)
+            .pipe(Effect.mapError(storageError("ProjectBoard.retryCard"))),
+          () => 0,
+        );
+        const key = latestRunId ?? String(counter);
+        yield* threadManagement
+          .sendToThread({
+            projectId: card.projectId,
+            commandId: CommandId.make(`project-board:retry:${card.id}:${key}`),
+            threadId: card.threadId,
+            messageId: MessageId.make(`project-board:retry-msg:${card.id}:${key}`),
+            text: lastUserMessage.text,
+            attachments: [],
+            mode: "auto",
+            createdBy: "user",
+            creationSource: "server",
+          })
+          .pipe(
+            Effect.mapError(
+              () =>
+                new ProjectBoardActionError({
+                  reason: "Could not retry the linked thread.",
+                }),
+            ),
+          );
+        const updated = yield* cards
+          .incrementSendCounter({ cardId: card.id, updatedAt })
+          .pipe(Effect.mapError(storageError("ProjectBoard.retryCard")));
+        if (Option.isNone(updated)) {
+          return yield* new ProjectBoardCardNotFoundError({ cardId: card.id });
+        }
+        return updated.value;
+      }
+      const restarted = yield* cards
+        .unlinkAndRequestStart({
+          cardId: card.id,
+          threadIdForAttempt: startedThreadId(card.id),
+          updatedAt,
+        })
+        .pipe(Effect.mapError(storageError("ProjectBoard.retryCard")));
+      if (Option.isNone(restarted)) {
+        return yield* new ProjectBoardCardNotFoundError({ cardId: card.id });
+      }
+      return restarted.value;
+    },
+  );
+
+  const queueCards: ProjectBoard["Service"]["queueCards"] = Effect.fn("ProjectBoard.queueCards")(
+    function* (input) {
+      yield* requireProject(input.projectId);
+      const updatedAt = DateTime.formatIso(yield* DateTime.now);
+      const list = yield* cards
+        .queueCards({ projectId: input.projectId, cardIds: input.cardIds, updatedAt })
+        .pipe(Effect.mapError(storageError("ProjectBoard.queueCards")));
+      return { cards: list };
+    },
+  );
+
+  const unqueueCard: ProjectBoard["Service"]["unqueueCard"] = Effect.fn("ProjectBoard.unqueueCard")(
+    function* (input) {
+      const updatedAt = DateTime.formatIso(yield* DateTime.now);
+      const updated = yield* cards
+        .unqueueCard({ cardId: input.cardId, updatedAt })
+        .pipe(Effect.mapError(storageError("ProjectBoard.unqueueCard")));
+      if (Option.isNone(updated)) {
+        return yield* new ProjectBoardCardNotFoundError({ cardId: input.cardId });
+      }
+      return updated.value;
+    },
+  );
+
+  // Every write below notifies subscribers, so open boards refetch after server-side moves too.
+  const write =
+    <Args extends ReadonlyArray<unknown>, A, E, R>(f: (...args: Args) => Effect.Effect<A, E, R>) =>
+    (...args: Args) =>
+      notifying(f(...args));
+
   return ProjectBoard.of({
     listCards,
     listAllCards,
     openCardCounts,
-    createCard,
-    updateCard,
-    moveCard,
-    moveCardToProject,
-    linkStartedThread,
-    deleteCard,
-    editChecklist,
-    setArchived,
+    createCard: write(createCard),
+    updateCard: write(updateCard),
+    moveCard: write(moveCard),
+    moveCardToProject: write(moveCardToProject),
+    deleteCard: write(deleteCard),
+    editChecklist: write(editChecklist),
+    setArchived: write(setArchived),
     listProjectSettings,
-    setCardPrefix,
-    createMilestone,
-    renameMilestone,
-    moveMilestone,
-    deleteMilestone,
+    setCardPrefix: write(setCardPrefix),
+    setConcurrencyLimit: write(setConcurrencyLimit),
+    createMilestone: write(createMilestone),
+    renameMilestone: write(renameMilestone),
+    moveMilestone: write(moveMilestone),
+    deleteMilestone: write(deleteMilestone),
+    startCard: write(startCard),
+    getCardDiffStats,
+    mergeCard: write(mergeCard),
+    removeCardWorktree: write(removeCardWorktree),
+    sendBackCard: write(sendBackCard),
+    retryCard: write(retryCard),
+    queueCards: write(queueCards),
+    unqueueCard: write(unqueueCard),
+    subscribeChanges: SubscriptionRef.changes(revision).pipe(
+      Stream.map((value) => ({ revision: value })),
+    ),
+    recordLaunchBranch: write(recordLaunchBranch),
+    finishLaunch: write(finishLaunch),
+    moveFinishedToReview: write(moveFinishedToReview),
   });
 });
 

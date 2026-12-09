@@ -10,6 +10,7 @@ import {
   PROJECT_BOARD_LABEL_MAX_LENGTH,
   PROJECT_BOARD_PRIORITIES,
   projectBoardBlockersCreateCycle,
+  projectBoardCardAgentStatus,
   type EnvironmentId,
   type ProjectBoardCard,
   type ProjectBoardCardId,
@@ -59,8 +60,9 @@ import type { Project } from "~/types";
 import { BoardChecklistEditor } from "./BoardChecklist";
 import { BOARD_COLUMN_LABELS, BOARD_PRIORITY_LABELS } from "./boardColumns";
 import { labelColorClass } from "./boardLabels";
+import { boardThreadActivity, computeQueueRanksByCardId } from "./boardPreferences";
 import type { ProjectBoardLinkedThread } from "./ProjectBoardCardItem";
-import { useEditBoardChecklist } from "./ProjectBoardShared";
+import { ProjectBoardCardStatusPill, useEditBoardChecklist } from "./ProjectBoardShared";
 
 interface ThreadOption {
   readonly id: ThreadId | null;
@@ -351,6 +353,23 @@ export function ProjectBoardCardDialog(props: {
                     >
                       {formatProjectBoardCardRef(card)}
                     </span>
+                  ) : null}
+                  {editedCard !== null ? (
+                    <ProjectBoardCardStatusPill
+                      status={projectBoardCardAgentStatus(
+                        editedCard,
+                        boardThreadActivity(
+                          editedCard.threadId !== null
+                            ? (threadsById.get(editedCard.threadId)?.shell ?? null)
+                            : null,
+                        ),
+                      )}
+                      queueRank={
+                        projectCards !== undefined
+                          ? (computeQueueRanksByCardId(projectCards).get(editedCard.id) ?? null)
+                          : null
+                      }
+                    />
                   ) : null}
                 </span>
               )}

@@ -1,6 +1,14 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { isProjectBoardCardReadyToReview } from "@t3tools/client-runtime/state/project-board";
-import type { EnvironmentId, ProjectBoardCard, ProjectId } from "@t3tools/contracts";
+import {
+  isProjectBoardThreadWaitingForInput,
+  projectBoardThreadActivity,
+  type EnvironmentId,
+  type ProjectBoardCard,
+  type ProjectBoardCardId,
+  type ProjectBoardThreadActivity,
+  type ProjectId,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import { resolveSidebarRowStatus } from "~/components/Sidebar.logic";
@@ -39,9 +47,62 @@ export function isBoardLinkedThreadReadyToReview(
   shell: EnvironmentThreadShell | null | undefined,
 ): boolean {
   if (!shell) return false;
+  const activity = boardThreadActivity(shell);
+  if (activity !== null && isProjectBoardThreadWaitingForInput(activity)) return false;
   const rowStatus = resolveSidebarRowStatus(shell);
   return isProjectBoardCardReadyToReview(card, {
     latestRunCompletedAt: shell.latestRun?.completedAt ?? null,
     running: rowStatus === "preparing" || rowStatus === "working",
   });
+}
+
+export function boardThreadActivity(
+  shell: EnvironmentThreadShell | null | undefined,
+): ProjectBoardThreadActivity | null {
+  if (!shell) return null;
+  if ("source" in shell && shell.source !== undefined) {
+    const activity = projectBoardThreadActivity(shell.source);
+    if (
+      activity.pendingRuntimeRequest === null &&
+      (shell.hasPendingApprovals || shell.hasPendingUserInput)
+    ) {
+      return { ...activity, pendingRuntimeRequest: { blocking: true } };
+    }
+    return activity;
+  }
+  return {
+    status: shell.latestRun?.status ?? "idle",
+    activeRunId: shell.latestRun?.completedAt === null ? shell.latestRun.runId : null,
+    pendingRuntimeRequest:
+      shell.hasPendingApprovals || shell.hasPendingUserInput ? { blocking: true } : null,
+    latestRunCompletedAt: shell.latestRun?.completedAt ?? null,
+  };
+}
+
+/** 1-based queue rank per project for queued To do cards, ordered by `queueOrder` ascending. */
+export function computeQueueRanksByCardId(
+  cards: Iterable<Pick<ProjectBoardCard, "id" | "projectId" | "column" | "queueOrder">>,
+): ReadonlyMap<ProjectBoardCardId, number> {
+  const byProject = new Map<
+    ProjectId,
+    Array<{ readonly id: ProjectBoardCardId; readonly order: number }>
+  >();
+  for (const card of cards) {
+    if (card.column !== "todo" || card.queueOrder === null) continue;
+    const list = byProject.get(card.projectId);
+    const entry = { id: card.id, order: card.queueOrder };
+    if (list !== undefined) {
+      list.push(entry);
+    } else {
+      byProject.set(card.projectId, [entry]);
+    }
+  }
+  const ranks = new Map<ProjectBoardCardId, number>();
+  for (const list of byProject.values()) {
+    list.sort((left, right) => left.order - right.order);
+    for (let index = 0; index < list.length; index += 1) {
+      ranks.set(list[index]!.id, index + 1);
+    }
+  }
+  return ranks;
 }

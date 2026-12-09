@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
@@ -17,6 +18,18 @@ export const PROJECT_BOARD_CARD_PREFIX_PATTERN = /^[A-Z0-9]{1,6}$/;
 export const PROJECT_BOARD_CARD_PREFIX_FALLBACK = "PB";
 export const PROJECT_BOARD_MILESTONE_NAME_MAX_LENGTH = 64;
 export const PROJECT_BOARD_CARD_MAX_BLOCKERS = 20;
+export const PROJECT_BOARD_DEFAULT_CONCURRENCY_LIMIT = 3;
+export const PROJECT_BOARD_MIN_CONCURRENCY_LIMIT = 1;
+export const PROJECT_BOARD_MAX_CONCURRENCY_LIMIT = 10;
+export const PROJECT_BOARD_SEND_BACK_MESSAGE_MAX_LENGTH = 50_000;
+
+export const ProjectBoardConcurrencyLimit = Schema.Int.check(
+  Schema.isBetween({
+    minimum: PROJECT_BOARD_MIN_CONCURRENCY_LIMIT,
+    maximum: PROJECT_BOARD_MAX_CONCURRENCY_LIMIT,
+  }),
+);
+export type ProjectBoardConcurrencyLimit = typeof ProjectBoardConcurrencyLimit.Type;
 
 export const ProjectBoardCardId = TrimmedNonEmptyString.check(Schema.isMaxLength(64)).pipe(
   Schema.brand("ProjectBoardCardId"),
@@ -114,6 +127,15 @@ export const ProjectBoardChecklist = Schema.Array(ProjectBoardChecklistItem).che
 );
 export type ProjectBoardChecklist = typeof ProjectBoardChecklist.Type;
 
+/**
+ * Where the server is in starting a card's agent. `pending`: the card has a thread id and waits
+ * for the server to create its worktree and thread (also after a restart). `failed`: that launch
+ * failed before the thread could start; `launchError` says why.
+ */
+const PROJECT_BOARD_LAUNCH_STATES = ["pending", "failed"] as const;
+export const ProjectBoardLaunchState = Schema.Literals(PROJECT_BOARD_LAUNCH_STATES);
+export type ProjectBoardLaunchState = typeof ProjectBoardLaunchState.Type;
+
 export const ProjectBoardCard = Schema.Struct({
   id: ProjectBoardCardId,
   projectId: ProjectId,
@@ -135,6 +157,18 @@ export const ProjectBoardCard = Schema.Struct({
   checklist: ProjectBoardChecklist,
   milestoneId: Schema.NullOr(ProjectBoardMilestoneId),
   blockedBy: ProjectBoardCardBlockers,
+  /** The worktree branch the server created for the card's agent, e.g. `t3-12`. */
+  branch: Schema.NullOr(Schema.String),
+  /** The branch `branch` was cut from, which Merge merges back into. */
+  baseBranch: Schema.NullOr(Schema.String),
+  launchState: Schema.NullOr(ProjectBoardLaunchState),
+  launchError: Schema.NullOr(Schema.String),
+  /** When the card last entered Building; only runs finished after it move the card to Review. */
+  buildingSince: Schema.NullOr(IsoDateTime),
+  /** When merging this card's branch last hit a conflict in Review; cleared when leaving Review or merging. */
+  mergeConflictAt: Schema.NullOr(IsoDateTime),
+  /** Per-project FIFO queue position for To do cards waiting for a concurrency slot. */
+  queueOrder: Schema.NullOr(Schema.Int),
   doneAt: Schema.NullOr(IsoDateTime),
   archivedAt: Schema.NullOr(IsoDateTime),
   createdAt: IsoDateTime,
@@ -145,6 +179,7 @@ export type ProjectBoardCard = typeof ProjectBoardCard.Type;
 export const ProjectBoardProjectSettings = Schema.Struct({
   projectId: ProjectId,
   cardPrefix: ProjectBoardCardPrefix,
+  concurrencyLimit: ProjectBoardConcurrencyLimit,
   milestones: Schema.Array(ProjectBoardMilestone),
 });
 export type ProjectBoardProjectSettings = typeof ProjectBoardProjectSettings.Type;
@@ -162,6 +197,12 @@ export const ProjectBoardSetCardPrefixInput = Schema.Struct({
   prefix: ProjectBoardCardPrefix,
 });
 export type ProjectBoardSetCardPrefixInput = typeof ProjectBoardSetCardPrefixInput.Type;
+
+export const ProjectBoardSetConcurrencyLimitInput = Schema.Struct({
+  projectId: ProjectId,
+  limit: ProjectBoardConcurrencyLimit,
+});
+export type ProjectBoardSetConcurrencyLimitInput = typeof ProjectBoardSetConcurrencyLimitInput.Type;
 
 export const ProjectBoardCreateMilestoneInput = Schema.Struct({
   projectId: ProjectId,
@@ -271,14 +312,78 @@ export const ProjectBoardMoveCardToProjectInput = Schema.Struct({
 export type ProjectBoardMoveCardToProjectInput = typeof ProjectBoardMoveCardToProjectInput.Type;
 
 /**
- * Records a thread just started from the card: links it and moves the card to the bottom of
- * Building, in one step.
+ * Starts the card's agent on the server: links a new thread id, moves the card to the bottom of
+ * Building, and leaves the server to create a worktree branch named after the card and a thread
+ * in it that receives the card's prompt. A card that already has a thread is returned unchanged;
+ * a card whose launch failed is launched again with the same ids.
  */
-export const ProjectBoardLinkStartedThreadInput = Schema.Struct({
+export const ProjectBoardStartCardInput = Schema.Struct({
   cardId: ProjectBoardCardId,
-  threadId: ThreadId,
 });
-export type ProjectBoardLinkStartedThreadInput = typeof ProjectBoardLinkStartedThreadInput.Type;
+export type ProjectBoardStartCardInput = typeof ProjectBoardStartCardInput.Type;
+
+export const ProjectBoardGetCardDiffStatsInput = Schema.Struct({
+  cardId: ProjectBoardCardId,
+});
+export type ProjectBoardGetCardDiffStatsInput = typeof ProjectBoardGetCardDiffStatsInput.Type;
+
+export const ProjectBoardCardDiffStats = Schema.Struct({
+  filesChanged: Schema.Int,
+  additions: Schema.Int,
+  deletions: Schema.Int,
+});
+export type ProjectBoardCardDiffStats = typeof ProjectBoardCardDiffStats.Type;
+
+export const ProjectBoardMergeCardInput = Schema.Struct({
+  cardId: ProjectBoardCardId,
+});
+export type ProjectBoardMergeCardInput = typeof ProjectBoardMergeCardInput.Type;
+
+export const ProjectBoardMergeCardResult = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("merged") }),
+  Schema.Struct({ status: Schema.Literal("conflict") }),
+]);
+export type ProjectBoardMergeCardResult = typeof ProjectBoardMergeCardResult.Type;
+
+export const ProjectBoardRemoveCardWorktreeInput = Schema.Struct({
+  cardId: ProjectBoardCardId,
+});
+export type ProjectBoardRemoveCardWorktreeInput = typeof ProjectBoardRemoveCardWorktreeInput.Type;
+
+export const ProjectBoardSendBackMessage = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(PROJECT_BOARD_SEND_BACK_MESSAGE_MAX_LENGTH),
+);
+
+export const ProjectBoardSendBackCardInput = Schema.Struct({
+  cardId: ProjectBoardCardId,
+  message: ProjectBoardSendBackMessage,
+});
+export type ProjectBoardSendBackCardInput = typeof ProjectBoardSendBackCardInput.Type;
+
+export const ProjectBoardRetryCardInput = Schema.Struct({
+  cardId: ProjectBoardCardId,
+});
+export type ProjectBoardRetryCardInput = typeof ProjectBoardRetryCardInput.Type;
+
+export const ProjectBoardQueueCardsInput = Schema.Struct({
+  projectId: ProjectId,
+  cardIds: Schema.Array(ProjectBoardCardId),
+});
+export type ProjectBoardQueueCardsInput = typeof ProjectBoardQueueCardsInput.Type;
+
+export const ProjectBoardUnqueueCardInput = Schema.Struct({
+  cardId: ProjectBoardCardId,
+});
+export type ProjectBoardUnqueueCardInput = typeof ProjectBoardUnqueueCardInput.Type;
+
+export const ProjectBoardSubscribeChangesInput = Schema.Struct({});
+export type ProjectBoardSubscribeChangesInput = typeof ProjectBoardSubscribeChangesInput.Type;
+
+/** Emitted whenever any board data changes, including server-side moves. Clients refetch. */
+export const ProjectBoardChanged = Schema.Struct({
+  revision: Schema.Int,
+});
+export type ProjectBoardChanged = typeof ProjectBoardChanged.Type;
 
 /**
  * One change to a card's checklist, applied on its own so ticking an item never overwrites the
@@ -375,6 +480,116 @@ export function isProjectBoardCardReadyToReview(
   if (completedAt === null) return false;
   const since = card.reviewedAt ?? card.threadLinkedAt;
   return since === null || Date.parse(completedAt) > Date.parse(since);
+}
+
+/** The parts of a thread shell the board's agent states read. */
+export interface ProjectBoardThreadActivity {
+  /** The latest run's status, or "idle" when the thread has none. */
+  readonly status: string;
+  readonly activeRunId: string | null;
+  readonly pendingRuntimeRequest: { readonly blocking?: boolean | undefined } | null;
+  readonly latestRunCompletedAt: string | null;
+}
+
+/** A thread shell as the board's agent states read it. */
+export function projectBoardThreadActivity(shell: {
+  readonly status: string;
+  readonly activeRunId: string | null;
+  readonly pendingRuntimeRequest: { readonly blocking?: boolean | undefined } | null;
+  readonly latestRunCompletedAt?: DateTime.Utc | null | undefined;
+}): ProjectBoardThreadActivity {
+  return {
+    status: shell.status,
+    activeRunId: shell.activeRunId,
+    pendingRuntimeRequest: shell.pendingRuntimeRequest,
+    latestRunCompletedAt:
+      shell.latestRunCompletedAt == null ? null : DateTime.formatIso(shell.latestRunCompletedAt),
+  };
+}
+
+/** The thread waits on the user: any pending approval or user-input request, or status "waiting". */
+export function isProjectBoardThreadWaitingForInput(thread: ProjectBoardThreadActivity): boolean {
+  return thread.pendingRuntimeRequest !== null || thread.status === "waiting";
+}
+
+/**
+ * A Building card whose agent finished: its thread's latest run completed after the card entered
+ * Building and after it was last reviewed, nothing runs and nothing waits on the user. The server
+ * moves such cards to the bottom of Review.
+ */
+export function isProjectBoardCardReadyForAutoReview(
+  card: Pick<
+    ProjectBoardCard,
+    "column" | "threadId" | "threadLinkedAt" | "reviewedAt" | "launchState" | "buildingSince"
+  >,
+  thread: ProjectBoardThreadActivity | null,
+): boolean {
+  if (card.column !== "building" || card.launchState !== null || thread === null) return false;
+  if (thread.status !== "completed" || thread.activeRunId !== null) return false;
+  if (isProjectBoardThreadWaitingForInput(thread)) return false;
+  if (!isProjectBoardCardReadyToReview(card, { ...thread, running: false })) return false;
+  return (
+    card.buildingSince === null ||
+    Date.parse(thread.latestRunCompletedAt ?? "") > Date.parse(card.buildingSince)
+  );
+}
+
+/**
+ * What a card's agent is doing, for its pill. Null when there is nothing to say.
+ * Precedence: merge-conflict (Review + mergeConflictAt) > queued > failed launch > starting > thread states.
+ */
+export type ProjectBoardCardAgentStatus =
+  | "queued"
+  | "starting"
+  | "running"
+  | "needs-input"
+  | "failed"
+  | "merge-conflict";
+
+export function projectBoardCardAgentStatus(
+  card: Pick<
+    ProjectBoardCard,
+    "column" | "threadId" | "launchState" | "mergeConflictAt" | "queueOrder"
+  >,
+  thread: ProjectBoardThreadActivity | null,
+): ProjectBoardCardAgentStatus | null {
+  if (card.column === "review" && card.mergeConflictAt !== null) return "merge-conflict";
+  if (card.queueOrder !== null) return "queued";
+  if (card.launchState === "failed") return "failed";
+  if (card.launchState === "pending") return "starting";
+  if (card.column !== "building" || card.threadId === null || thread === null) return null;
+  if (isProjectBoardThreadWaitingForInput(thread)) return "needs-input";
+  if (thread.activeRunId !== null) return "running";
+  if (
+    thread.status === "failed" ||
+    thread.status === "interrupted" ||
+    thread.status === "cancelled"
+  ) {
+    return "failed";
+  }
+  return null;
+}
+
+/**
+ * The first message of a thread started from a card: its prompt, else its title, notes and
+ * unchecked checklist items.
+ */
+export function projectBoardCardThreadPrompt(
+  card: Pick<ProjectBoardCard, "title" | "notes" | "prompt" | "checklist">,
+): string {
+  if (card.prompt?.trim()) return card.prompt;
+  const parts = [card.title];
+  if (card.notes?.trim()) parts.push(card.notes);
+  const open = card.checklist.filter((item) => !item.done);
+  if (open.length > 0) parts.push(open.map((item) => `- [ ] ${item.text}`).join("\n"));
+  return parts.join("\n\n");
+}
+
+/** The worktree branch name for a card: its ref in lowercase, e.g. `t3-12`. */
+export function projectBoardCardBranchName(
+  card: Pick<ProjectBoardCard, "refPrefix" | "refNumber">,
+): string {
+  return formatProjectBoardCardRef(card).toLowerCase();
 }
 
 export function formatProjectBoardCardRef(
@@ -565,6 +780,24 @@ export class ProjectBoardCardBlockedError extends Schema.TaggedError<ProjectBoar
   }
 }
 
+export class ProjectBoardMergeError extends Schema.TaggedError<ProjectBoardMergeError>()(
+  "ProjectBoardMergeError",
+  { reason: Schema.String },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+
+export class ProjectBoardActionError extends Schema.TaggedError<ProjectBoardActionError>()(
+  "ProjectBoardActionError",
+  { reason: Schema.String },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+
 export class ProjectBoardStorageError extends Schema.TaggedError<ProjectBoardStorageError>()(
   "ProjectBoardStorageError",
   {
@@ -588,6 +821,8 @@ export const ProjectBoardError = Schema.Union([
   ProjectBoardInvalidBlockerError,
   ProjectBoardDependencyCycleError,
   ProjectBoardCardBlockedError,
+  ProjectBoardMergeError,
+  ProjectBoardActionError,
   ProjectBoardStorageError,
 ]);
 export type ProjectBoardError = typeof ProjectBoardError.Type;

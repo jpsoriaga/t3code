@@ -30,9 +30,11 @@ import {
   formatProjectBoardCardRef,
   openProjectBoardBlockers,
   PROJECT_BOARD_COLUMNS,
+  PROJECT_BOARD_SEND_BACK_MESSAGE_MAX_LENGTH,
   ProjectBoardCardId,
   type EnvironmentId,
   type ProjectBoardCard,
+  type ProjectBoardCardAgentStatus,
   type ProjectBoardChecklistEdit,
   type ProjectBoardColumn,
   type ProjectBoardMilestone,
@@ -62,6 +64,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type FormEvent,
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
@@ -81,7 +84,17 @@ import {
 } from "~/components/ui/alert-dialog";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "~/components/ui/dialog";
 import { Kbd } from "~/components/ui/kbd";
+import { Textarea } from "~/components/ui/textarea";
 import {
   Menu,
   MenuCheckboxItem,
@@ -100,6 +113,7 @@ import { cn } from "~/lib/utils";
 import { projectBoardEnvironment } from "~/state/projectBoard";
 import { useAtomCommand } from "~/state/use-atom-command";
 import type { Project } from "~/types";
+import { computeQueueRanksByCardId } from "./boardPreferences";
 import { BOARD_COLUMN_LABELS, BOARD_PRIORITY_LABELS } from "./boardColumns";
 import type { ProjectBoardCardDraft } from "./ProjectBoardCardDialog";
 import {
@@ -378,6 +392,161 @@ export function useArchiveBoardCard(environmentId: EnvironmentId) {
   }
 
   return { setArchived, archiveAllDone };
+}
+
+function buildMergeConflictResolveMessage(
+  card: Pick<ProjectBoardCard, "branch" | "baseBranch">,
+): string {
+  const branch = card.branch ?? "";
+  const baseBranch = card.baseBranch ?? "";
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- prompt sent to the linked coding agent stays in English
+  return `Merging \`${branch}\` into \`${baseBranch}\` conflicts. Rebase \`${branch}\` onto \`${baseBranch}\` (or merge \`${baseBranch}\` into it), resolve every conflict, commit, and stop.`;
+}
+
+export function useBoardCardActions(environmentId: EnvironmentId) {
+  const gt = useGT();
+  const mergeCardCommand = useAtomCommand(projectBoardEnvironment.mergeCard);
+  const removeWorktreeCommand = useAtomCommand(projectBoardEnvironment.removeCardWorktree);
+  const sendBackCommand = useAtomCommand(projectBoardEnvironment.sendBackCard);
+  const retryCommand = useAtomCommand(projectBoardEnvironment.retryCard);
+  const queueCardsCommand = useAtomCommand(projectBoardEnvironment.queueCards);
+  const unqueueCardCommand = useAtomCommand(projectBoardEnvironment.unqueueCard);
+
+  async function removeWorktree(card: ProjectBoardCard): Promise<boolean> {
+    const result = await removeWorktreeCommand({
+      environmentId,
+      input: { projectId: card.projectId, cardId: card.id },
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not remove worktree`,
+        description: commandErrorMessage(result, gt`Failed to remove worktree.`),
+      });
+      return false;
+    }
+    toastManager.add({
+      type: "success",
+      title: gt`Worktree removed`,
+    });
+    return true;
+  }
+
+  async function mergeCard(card: ProjectBoardCard): Promise<boolean> {
+    const result = await mergeCardCommand({
+      environmentId,
+      input: { projectId: card.projectId, cardId: card.id },
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not merge card`,
+        description: commandErrorMessage(result, gt`Failed to merge card.`),
+      });
+      return false;
+    }
+    if (result.value.status === "conflict") {
+      toastManager.add({
+        type: "warning",
+        title: gt`Merge conflict`,
+        description: gt`Send back to resolve the conflict before merging.`,
+      });
+      return false;
+    }
+    const cardRef = formatProjectBoardCardRef(card);
+    toastManager.add({
+      type: "success",
+      title: gt`Merged ${{ cardRef }}`,
+      actionProps: {
+        children: gt`Remove worktree`,
+        onClick: () => {
+          void removeWorktree(card);
+        },
+      },
+    });
+    return true;
+  }
+
+  async function sendBackCard(card: ProjectBoardCard, message: string): Promise<boolean> {
+    const result = await sendBackCommand({
+      environmentId,
+      input: { projectId: card.projectId, cardId: card.id, message },
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not send card back`,
+        description: commandErrorMessage(result, gt`Failed to send feedback to the linked thread.`),
+      });
+      return false;
+    }
+    return true;
+  }
+
+  async function sendBackToResolve(card: ProjectBoardCard): Promise<boolean> {
+    return sendBackCard(card, buildMergeConflictResolveMessage(card));
+  }
+
+  async function retryCard(card: ProjectBoardCard): Promise<boolean> {
+    const result = await retryCommand({
+      environmentId,
+      input: { projectId: card.projectId, cardId: card.id },
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not retry card`,
+        description: commandErrorMessage(result, gt`Failed to retry card.`),
+      });
+      return false;
+    }
+    return true;
+  }
+
+  async function queueCards(
+    projectId: ProjectId,
+    cardIds: ReadonlyArray<ProjectBoardCardId>,
+  ): Promise<boolean> {
+    const result = await queueCardsCommand({
+      environmentId,
+      input: { projectId, cardIds },
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not queue cards`,
+        description: commandErrorMessage(result, gt`Failed to queue cards.`),
+      });
+      return false;
+    }
+    return true;
+  }
+
+  async function unqueueCard(card: ProjectBoardCard): Promise<boolean> {
+    const result = await unqueueCardCommand({
+      environmentId,
+      input: { projectId: card.projectId, cardId: card.id },
+    });
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not un-queue card`,
+        description: commandErrorMessage(result, gt`Failed to un-queue card.`),
+      });
+      return false;
+    }
+    return true;
+  }
+
+  return {
+    mergeCard,
+    removeWorktree,
+    sendBackCard,
+    sendBackToResolve,
+    retryCard,
+    queueCards,
+    unqueueCard,
+  };
 }
 
 export function useCopyBoardMarkdown(input: {
@@ -707,6 +876,120 @@ function BoardQuickAdd(props: {
   );
 }
 
+export function ProjectBoardCardStatusPill(props: {
+  readonly status: ProjectBoardCardAgentStatus | null;
+  readonly queueRank?: number | null | undefined;
+}) {
+  const gt = useGT();
+  const { status, queueRank } = props;
+  if (status === null) return null;
+
+  if (status === "merge-conflict") {
+    return (
+      <Badge
+        variant="destructive"
+        size="sm"
+        data-testid="project-board-card-status-pill"
+        data-status={status}
+      >
+        <T>Merge conflict</T>
+      </Badge>
+    );
+  }
+  if (status === "queued") {
+    const label =
+      queueRank != null
+        ? gt`Queued #${{ rank: queueRank }}`
+        : gt({ context: "board card status" })`Queued`;
+    return (
+      <Badge
+        variant="secondary"
+        size="sm"
+        data-testid="project-board-card-status-pill"
+        data-status={status}
+      >
+        {label}
+      </Badge>
+    );
+  }
+  if (status === "starting") {
+    return (
+      <Badge
+        variant="info"
+        size="sm"
+        data-testid="project-board-card-status-pill"
+        data-status={status}
+      >
+        <T context="board card status">Starting</T>
+      </Badge>
+    );
+  }
+  if (status === "running") {
+    return (
+      <Badge
+        variant="info"
+        size="sm"
+        data-testid="project-board-card-status-pill"
+        data-status={status}
+      >
+        <T context="board card status">Running</T>
+      </Badge>
+    );
+  }
+  if (status === "needs-input") {
+    return (
+      <Badge
+        variant="warning"
+        size="sm"
+        data-testid="project-board-card-status-pill"
+        data-status={status}
+      >
+        <T context="board card status">Needs input</T>
+      </Badge>
+    );
+  }
+  return (
+    <Badge
+      variant="error"
+      size="sm"
+      data-testid="project-board-card-status-pill"
+      data-status={status}
+    >
+      <T context="board card status">Failed</T>
+    </Badge>
+  );
+}
+
+export function BoardWaitingForInputBadge(props: {
+  readonly cards: ReadonlyArray<Pick<ProjectBoardCard, "refPrefix" | "refNumber">>;
+  readonly active: boolean;
+  readonly onToggle: () => void;
+}) {
+  const gt = useGT();
+  const { cards, active, onToggle } = props;
+  if (cards.length === 0) return null;
+  const refs = cards.map((card) => formatProjectBoardCardRef(card)).join(", ");
+  const ariaLabel = gt`Filter cards waiting for input (${{ refs }})`;
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          type="button"
+          size="xs"
+          variant={active ? "secondary" : "outline"}
+          aria-pressed={active}
+          aria-label={ariaLabel}
+          data-testid="project-board-waiting-input-badge"
+          onClick={onToggle}
+        />
+      }
+      label={refs}
+    >
+      <span className="tabular-nums">?{cards.length}</span>
+    </SharedTooltipTrigger>
+  );
+}
+
 export function BoardReadyToReviewBadge(props: { readonly count: number }) {
   const gt = useGT();
   if (props.count <= 0) return null;
@@ -883,6 +1166,8 @@ function TodoMilestoneGroup(props: {
   readonly name: string;
   readonly projectTitle?: string | undefined;
   readonly count: number;
+  readonly startAllCount?: number | undefined;
+  readonly onStartAll?: (() => void) | undefined;
   readonly collapsed: boolean;
   readonly onToggleCollapse: () => void;
   readonly canMove: boolean;
@@ -895,6 +1180,8 @@ function TodoMilestoneGroup(props: {
     name,
     projectTitle,
     count,
+    startAllCount = 0,
+    onStartAll,
     collapsed,
     onToggleCollapse,
     canMove,
@@ -953,12 +1240,13 @@ function TodoMilestoneGroup(props: {
               type="button"
               size="icon-xs"
               variant="ghost-muted"
-              disabled
+              disabled={onStartAll === undefined || startAllCount === 0}
               data-testid="project-board-milestone-start-all"
               aria-label={gt`Start all`}
+              onClick={onStartAll}
             />
           }
-          label={gt`Start all (coming soon)`}
+          label={gt`Start all`}
         >
           <PlayIcon aria-hidden className="size-3" />
         </SharedTooltipTrigger>
@@ -1025,6 +1313,21 @@ function ProjectBoardColumnSection(props: {
   readonly onStartThread?: ((card: ProjectBoardCard) => void) | undefined;
   readonly onMarkReviewed?: ((card: ProjectBoardCard) => void) | undefined;
   readonly onMarkDone?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly queueRankByCardId?: ReadonlyMap<ProjectBoardCardId, number> | undefined;
+  readonly onMergeCard?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onRemoveWorktree?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onSendBackCard?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onSendBackToResolve?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onRetryCard?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onQueueCard?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onUnqueueCard?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onStartAllMilestone?:
+    | ((group: {
+        readonly milestoneId: ProjectBoardMilestoneId | null;
+        readonly name: string;
+        readonly cards: ReadonlyArray<ProjectBoardCard>;
+      }) => void)
+    | undefined;
 }) {
   const gt = useGT();
   const {
@@ -1069,6 +1372,15 @@ function ProjectBoardColumnSection(props: {
     onStartThread,
     onMarkReviewed,
     onMarkDone,
+    queueRankByCardId,
+    onMergeCard,
+    onRemoveWorktree,
+    onSendBackCard,
+    onSendBackToResolve,
+    onRetryCard,
+    onQueueCard,
+    onUnqueueCard,
+    onStartAllMilestone,
   } = props;
 
   const { setNodeRef, isOver } = useDroppable({
@@ -1144,6 +1456,14 @@ function ProjectBoardColumnSection(props: {
         onStartThread={onStartThread}
         onMarkReviewed={onMarkReviewed}
         onMarkDone={onMarkDone}
+        queueRank={queueRankByCardId?.get(card.id) ?? null}
+        onMergeCard={onMergeCard}
+        onRemoveWorktree={onRemoveWorktree}
+        onSendBackCard={onSendBackCard}
+        onSendBackToResolve={onSendBackToResolve}
+        onRetryCard={onRetryCard}
+        onQueueCard={onQueueCard}
+        onUnqueueCard={onUnqueueCard}
       />
     );
   }
@@ -1309,24 +1629,41 @@ function ProjectBoardColumnSection(props: {
           <div className="flex min-h-16 flex-col gap-2.5 px-3 pb-3">
             {useTodoGrouping ? (
               <>
-                {todoMilestoneGroups.map((group) => (
-                  <TodoMilestoneGroup
-                    key={group.key}
-                    milestoneId={group.milestoneId}
-                    name={group.name}
-                    projectTitle={group.projectTitle}
-                    count={group.cards.reduce(
-                      (total, card) => total + (isProjectBoardCardArchived(card) ? 0 : 1),
-                      0,
-                    )}
-                    collapsed={collapsedMilestoneKeys?.has(group.key) ?? false}
-                    onToggleCollapse={() => onToggleMilestoneCollapse?.(group.key)}
-                    canMove={canMove}
-                    isEmpty={group.cards.length === 0}
-                  >
-                    {group.cards.map(renderCardItem)}
-                  </TodoMilestoneGroup>
-                ))}
+                {todoMilestoneGroups.map((group) => {
+                  const eligibleCards = group.cards.filter(
+                    (card) =>
+                      card.column === "todo" && card.threadId === null && card.queueOrder === null,
+                  );
+                  return (
+                    <TodoMilestoneGroup
+                      key={group.key}
+                      milestoneId={group.milestoneId}
+                      name={group.name}
+                      projectTitle={group.projectTitle}
+                      count={group.cards.reduce(
+                        (total, card) => total + (isProjectBoardCardArchived(card) ? 0 : 1),
+                        0,
+                      )}
+                      startAllCount={eligibleCards.length}
+                      onStartAll={
+                        onStartAllMilestone !== undefined && eligibleCards.length > 0
+                          ? () =>
+                              onStartAllMilestone({
+                                milestoneId: group.milestoneId,
+                                name: group.name,
+                                cards: eligibleCards,
+                              })
+                          : undefined
+                      }
+                      collapsed={collapsedMilestoneKeys?.has(group.key) ?? false}
+                      onToggleCollapse={() => onToggleMilestoneCollapse?.(group.key)}
+                      canMove={canMove}
+                      isEmpty={group.cards.length === 0}
+                    >
+                      {group.cards.map(renderCardItem)}
+                    </TodoMilestoneGroup>
+                  );
+                })}
                 {exitingCards.map((card) => (
                   <ProjectBoardExitingCard
                     key={`exiting:${card.id}`}
@@ -1450,6 +1787,20 @@ export function ProjectBoardColumnsView(props: {
   readonly onStartThread?: ((card: ProjectBoardCard) => void) | undefined;
   readonly onMarkReviewed?: ((card: ProjectBoardCard) => void) | undefined;
   readonly onMarkDone?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onMergeCard?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onRemoveWorktree?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onSendBackCard?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onSendBackToResolve?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onRetryCard?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onQueueCard?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onUnqueueCard?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onStartAllMilestone?:
+    | ((group: {
+        readonly milestoneId: ProjectBoardMilestoneId | null;
+        readonly name: string;
+        readonly cards: ReadonlyArray<ProjectBoardCard>;
+      }) => void)
+    | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -1490,6 +1841,14 @@ export function ProjectBoardColumnsView(props: {
     onStartThread,
     onMarkReviewed,
     onMarkDone,
+    onMergeCard,
+    onRemoveWorktree,
+    onSendBackCard,
+    onSendBackToResolve,
+    onRetryCard,
+    onQueueCard,
+    onUnqueueCard,
+    onStartAllMilestone,
   } = props;
 
   const [activeCardId, setActiveCardId] = useState<ProjectBoardCardId | null>(null);
@@ -1506,6 +1865,7 @@ export function ProjectBoardColumnsView(props: {
 
   const allCardsById =
     providedAllCardsById ?? new Map(committedCards.map((card) => [card.id, card] as const));
+  const queueRankByCardId = computeQueueRanksByCardId(allCardsById.values());
 
   function handleToggleMilestoneCollapse(key: string) {
     setCollapsedMilestoneIds((current) =>
@@ -1838,6 +2198,15 @@ export function ProjectBoardColumnsView(props: {
               onStartThread={onStartThread}
               onMarkReviewed={onMarkReviewed}
               onMarkDone={onMarkDone}
+              queueRankByCardId={queueRankByCardId}
+              onMergeCard={onMergeCard}
+              onRemoveWorktree={onRemoveWorktree}
+              onSendBackCard={onSendBackCard}
+              onSendBackToResolve={onSendBackToResolve}
+              onRetryCard={onRetryCard}
+              onQueueCard={onQueueCard}
+              onUnqueueCard={onUnqueueCard}
+              onStartAllMilestone={column === "todo" ? onStartAllMilestone : undefined}
             />
           );
         })}
@@ -1946,6 +2315,149 @@ export function ProjectBoardArchiveAllDialog(props: {
           </AlertDialogClose>
           <Button type="button" disabled={pending} onClick={onConfirm}>
             <T context="board card action, archive done card">Archive</T>
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  );
+}
+
+export function ProjectBoardSendBackDialog(props: {
+  readonly card: ProjectBoardCard | null;
+  readonly pending: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onSubmit: (message: string) => void;
+}) {
+  const gt = useGT();
+  const { card, pending, onOpenChange, onSubmit } = props;
+  const [message, setMessage] = useState("");
+  const [prevCardId, setPrevCardId] = useState<ProjectBoardCardId | null>(card?.id ?? null);
+  const currentCardId = card?.id ?? null;
+  if (currentCardId !== prevCardId) {
+    setPrevCardId(currentCardId);
+    setMessage("");
+  }
+
+  const trimmed = message.trim();
+  const canSubmit = trimmed.length > 0 && !pending;
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canSubmit) return;
+    onSubmit(trimmed);
+  }
+
+  return (
+    <Dialog
+      open={card !== null}
+      onOpenChange={(open) => {
+        if (!open && !pending) onOpenChange(open);
+      }}
+    >
+      <DialogPopup className="sm:max-w-md">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <DialogHeader>
+            <DialogTitle>
+              <T>Send back to Building</T>
+            </DialogTitle>
+          </DialogHeader>
+          <DialogPanel>
+            <div className="flex flex-col gap-3">
+              {card !== null ? (
+                <p className="text-xs text-muted-foreground">
+                  <T>
+                    Send feedback to <Var>{formatProjectBoardCardRef(card)}</Var> and move it back
+                    to Building.
+                  </T>
+                </p>
+              ) : null}
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="project-board-send-back-message"
+                  className="text-xs font-medium text-foreground"
+                >
+                  <T>Feedback</T>
+                </label>
+                <Textarea
+                  id="project-board-send-back-message"
+                  data-testid="project-board-send-back-input"
+                  value={message}
+                  onChange={(event) => setMessage(event.target.value)}
+                  maxLength={PROJECT_BOARD_SEND_BACK_MESSAGE_MAX_LENGTH}
+                  placeholder={gt`Describe what needs to change…`}
+                  rows={4}
+                  autoFocus
+                  disabled={pending}
+                />
+              </div>
+            </div>
+          </DialogPanel>
+          <DialogFooter>
+            <DialogClose render={<Button type="button" variant="outline" disabled={pending} />}>
+              <T>Cancel</T>
+            </DialogClose>
+            <Button
+              type="submit"
+              data-testid="project-board-send-back-submit"
+              disabled={!canSubmit}
+            >
+              <T>Send back</T>
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+export function ProjectBoardStartAllDialog(props: {
+  readonly open: boolean;
+  readonly count: number;
+  readonly modelName: string | null;
+  readonly concurrencyLimit: number;
+  readonly pending: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onConfirm: () => void;
+}) {
+  const gt = useGT();
+  const { open, count, modelName, concurrencyLimit, pending, onOpenChange, onConfirm } = props;
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !pending) onOpenChange(nextOpen);
+      }}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            <T>Start all cards</T>
+          </AlertDialogTitle>
+          <AlertDialogDescription data-testid="project-board-start-all-description">
+            {modelName !== null ? (
+              gt`${plural(
+                { count },
+                {
+                  one: part`Start ${{ count }} card with ${{ model: modelName }}? Up to ${{ limit: concurrencyLimit }} run at once.`,
+                  other: part`Start ${{ count }} cards with ${{ model: modelName }}? Up to ${{ limit: concurrencyLimit }} run at once.`,
+                },
+              )}`
+            ) : (
+              <T>Choose a default model for this project before starting cards.</T>
+            )}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button type="button" variant="outline" disabled={pending} />}>
+            <T>Cancel</T>
+          </AlertDialogClose>
+          <Button
+            type="button"
+            data-testid="project-board-start-all-confirm"
+            disabled={modelName === null || count === 0 || pending}
+            onClick={onConfirm}
+          >
+            <T>Start all</T>
           </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>

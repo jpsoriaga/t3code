@@ -8,6 +8,7 @@ import * as SqlSchema from "effect/sql/SqlSchema";
 import {
   IsoDateTime,
   PROJECT_BOARD_CARD_PREFIX_FALLBACK,
+  PROJECT_BOARD_DEFAULT_CONCURRENCY_LIMIT,
   ProjectBoardCard,
   ProjectBoardCardBlockers,
   ProjectBoardCardId,
@@ -18,6 +19,8 @@ import {
   ProjectBoardCardTitle,
   ProjectBoardChecklist,
   ProjectBoardColumn,
+  ProjectBoardConcurrencyLimit,
+  ProjectBoardLaunchState,
   ProjectBoardMilestone,
   ProjectBoardMilestoneId,
   ProjectBoardMilestoneName,
@@ -56,12 +59,25 @@ const ProjectBoardCardRow = Schema.Struct({
   labels: CardLabelsJson,
   checklist: ChecklistJson,
   milestoneId: Schema.NullOr(ProjectBoardMilestoneId),
+  branch: Schema.NullOr(Schema.String),
+  baseBranch: Schema.NullOr(Schema.String),
+  launchState: Schema.NullOr(ProjectBoardLaunchState),
+  launchError: Schema.NullOr(Schema.String),
+  buildingSince: Schema.NullOr(IsoDateTime),
+  mergeConflictAt: Schema.NullOr(IsoDateTime),
+  queueOrder: Schema.NullOr(Schema.Int),
   doneAt: Schema.NullOr(IsoDateTime),
   archivedAt: Schema.NullOr(IsoDateTime),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
 type ProjectBoardCardRow = typeof ProjectBoardCardRow.Type;
+
+const LaunchAttemptRow = Schema.Struct({
+  threadId: Schema.NullOr(ThreadId),
+  launchState: Schema.NullOr(ProjectBoardLaunchState),
+  launchAttempt: Schema.Int,
+});
 
 const CardBlockerEdgeRow = Schema.Struct({
   cardId: ProjectBoardCardId,
@@ -76,8 +92,17 @@ const ProjectSettingsRow = Schema.Struct({
   projectId: ProjectId,
   cardPrefix: ProjectBoardCardPrefix,
   nextCardNumber: Schema.Int,
+  concurrencyLimit: ProjectBoardConcurrencyLimit,
 });
 export type ProjectBoardProjectSettingsRow = typeof ProjectSettingsRow.Type;
+
+const SendCounterRow = Schema.Struct({
+  sendCounter: Schema.Int,
+});
+
+const MaxQueueOrderRow = Schema.Struct({
+  maxOrder: Schema.Int,
+});
 
 const MissingRefCardRow = Schema.Struct({
   id: ProjectBoardCardId,
@@ -142,6 +167,8 @@ const UpdateCardRequest = Schema.Struct({
   labels: CardLabelsJson,
   milestoneId: Schema.NullOr(ProjectBoardMilestoneId),
   blockedBy: Schema.optional(ProjectBoardCardBlockers),
+  /** The linked thread changed, so the old thread's branch and launch no longer apply. */
+  clearLaunch: Schema.Boolean,
   updatedAt: Schema.String,
 });
 
@@ -156,6 +183,7 @@ const UpdateCardRowRequest = Schema.Struct({
   priority: ProjectBoardPriority,
   labels: CardLabelsJson,
   milestoneId: Schema.NullOr(ProjectBoardMilestoneId),
+  clearLaunch: Schema.Boolean,
   updatedAt: Schema.String,
 });
 
@@ -187,9 +215,30 @@ const MoveCardToProjectRequest = Schema.Struct({
   updatedAt: Schema.String,
 });
 
-const LinkStartedThreadRequest = Schema.Struct({
+const RequestStartRequest = Schema.Struct({
   cardId: ProjectBoardCardId,
   threadId: ThreadId,
+  launchAttempt: Schema.Int,
+  updatedAt: Schema.String,
+});
+
+const RetryLaunchRequest = Schema.Struct({
+  cardId: ProjectBoardCardId,
+  updatedAt: Schema.String,
+});
+
+const RecordLaunchBranchRequest = Schema.Struct({
+  cardId: ProjectBoardCardId,
+  threadId: ThreadId,
+  branch: Schema.String,
+  baseBranch: Schema.String,
+  updatedAt: Schema.String,
+});
+
+const FinishLaunchRequest = Schema.Struct({
+  cardId: ProjectBoardCardId,
+  threadId: ThreadId,
+  error: Schema.NullOr(Schema.String),
   updatedAt: Schema.String,
 });
 
@@ -310,10 +359,79 @@ export class ProjectBoardCardsRepository extends Context.Service<
     readonly setArchived: (
       input: typeof SetArchivedRequest.Type,
     ) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
-    /** Links a just-started thread and moves the card to the bottom of Building. */
-    readonly linkStartedThread: (
-      input: typeof LinkStartedThreadRequest.Type,
+    /**
+     * Marks the card's agent launch pending, in one transaction: a card without a thread gets the
+     * thread id `threadIdForAttempt` derives from its next launch attempt and moves to the bottom
+     * of Building (or stays where it is when already there); a failed launch turns pending again
+     * with its ids unchanged. Any other card is returned as it is. None when the card is gone.
+     */
+    readonly requestStart: (input: {
+      readonly cardId: ProjectBoardCardId;
+      readonly threadIdForAttempt: (attempt: number) => ThreadId;
+      readonly updatedAt: string;
+    }) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    /** `move`, then `requestStart`, in one transaction. */
+    readonly moveAndStart: (
+      input: typeof MoveCardRequest.Type & {
+        readonly threadIdForAttempt: (attempt: number) => ThreadId;
+      },
     ) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    /** Stores the branch a pending launch chose. None unless the card still waits on that thread. */
+    readonly recordLaunchBranch: (
+      input: typeof RecordLaunchBranchRequest.Type,
+    ) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    /** Ends a pending launch: cleared on success, `failed` with `error` otherwise. */
+    readonly finishLaunch: (
+      input: typeof FinishLaunchRequest.Type,
+    ) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    /**
+     * Moves a card to the bottom of Review if it is still in Building linked to `threadId`.
+     * None when it is not, so a card the user moved meanwhile stays put.
+     */
+    readonly moveFinishedToReview: (input: {
+      readonly cardId: ProjectBoardCardId;
+      readonly threadId: ThreadId;
+      readonly updatedAt: string;
+    }) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    readonly setMergeConflict: (input: {
+      readonly cardId: ProjectBoardCardId;
+      readonly mergeConflictAt: string | null;
+      readonly updatedAt: string;
+    }) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    readonly completeMergeToDone: (input: {
+      readonly cardId: ProjectBoardCardId;
+      readonly updatedAt: string;
+    }) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    readonly getSendCounter: (
+      cardId: ProjectBoardCardId,
+    ) => Effect.Effect<Option.Option<number>, ProjectBoardCardsRepositoryError>;
+    readonly moveSentBackToBuilding: (input: {
+      readonly cardId: ProjectBoardCardId;
+      readonly updatedAt: string;
+    }) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    readonly incrementSendCounter: (input: {
+      readonly cardId: ProjectBoardCardId;
+      readonly updatedAt: string;
+    }) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    readonly unlinkAndRequestStart: (input: {
+      readonly cardId: ProjectBoardCardId;
+      readonly threadIdForAttempt: (attempt: number) => ThreadId;
+      readonly updatedAt: string;
+    }) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    readonly queueCards: (input: {
+      readonly projectId: ProjectId;
+      readonly cardIds: ReadonlyArray<ProjectBoardCardId>;
+      readonly updatedAt: string;
+    }) => Effect.Effect<ReadonlyArray<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    readonly unqueueCard: (input: {
+      readonly cardId: ProjectBoardCardId;
+      readonly updatedAt: string;
+    }) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    readonly setConcurrencyLimit: (input: {
+      readonly projectId: ProjectId;
+      readonly defaultPrefix: ProjectBoardCardPrefix;
+      readonly limit: ProjectBoardConcurrencyLimit;
+    }) => Effect.Effect<void, ProjectBoardCardsRepositoryError>;
     /** Moves a card to the bottom of the same column on another project's board, unlinking its thread. */
     readonly moveToProject: (
       input: typeof MoveCardToProjectRequest.Type,
@@ -405,6 +523,15 @@ const ensureSchema = Effect.fn("ProjectBoardCardsRepository.ensureSchema")(funct
       labels TEXT NOT NULL DEFAULT '[]',
       checklist TEXT NOT NULL DEFAULT '[]',
       milestone_id TEXT,
+      branch TEXT,
+      base_branch TEXT,
+      launch_state TEXT,
+      launch_error TEXT,
+      launch_attempt INTEGER NOT NULL DEFAULT 0,
+      building_since TEXT,
+      merge_conflict_at TEXT,
+      queue_order INTEGER,
+      send_counter INTEGER NOT NULL DEFAULT 0,
       done_at TEXT,
       archived_at TEXT,
       created_at TEXT NOT NULL,
@@ -462,6 +589,41 @@ const ensureSchema = Effect.fn("ProjectBoardCardsRepository.ensureSchema")(funct
   if (!columns.has("milestone_id")) {
     yield* sql`ALTER TABLE project_board_cards ADD COLUMN milestone_id TEXT`;
   }
+  if (!columns.has("branch")) {
+    yield* sql`ALTER TABLE project_board_cards ADD COLUMN branch TEXT`;
+  }
+  if (!columns.has("base_branch")) {
+    yield* sql`ALTER TABLE project_board_cards ADD COLUMN base_branch TEXT`;
+  }
+  if (!columns.has("launch_state")) {
+    yield* sql`ALTER TABLE project_board_cards ADD COLUMN launch_state TEXT`;
+  }
+  if (!columns.has("launch_error")) {
+    yield* sql`ALTER TABLE project_board_cards ADD COLUMN launch_error TEXT`;
+  }
+  if (!columns.has("launch_attempt")) {
+    yield* sql`
+      ALTER TABLE project_board_cards ADD COLUMN launch_attempt INTEGER NOT NULL DEFAULT 0
+    `;
+  }
+  if (!columns.has("building_since")) {
+    yield* sql`ALTER TABLE project_board_cards ADD COLUMN building_since TEXT`;
+    // Cards already in Building count as entering it when last edited.
+    yield* sql`
+      UPDATE project_board_cards SET building_since = updated_at WHERE column_key = 'building'
+    `;
+  }
+  if (!columns.has("merge_conflict_at")) {
+    yield* sql`ALTER TABLE project_board_cards ADD COLUMN merge_conflict_at TEXT`;
+  }
+  if (!columns.has("queue_order")) {
+    yield* sql`ALTER TABLE project_board_cards ADD COLUMN queue_order INTEGER`;
+  }
+  if (!columns.has("send_counter")) {
+    yield* sql`
+      ALTER TABLE project_board_cards ADD COLUMN send_counter INTEGER NOT NULL DEFAULT 0
+    `;
+  }
   yield* sql`
     CREATE INDEX IF NOT EXISTS project_board_cards_project_column_position_idx
     ON project_board_cards(project_id, column_key, position)
@@ -470,9 +632,19 @@ const ensureSchema = Effect.fn("ProjectBoardCardsRepository.ensureSchema")(funct
     CREATE TABLE IF NOT EXISTS project_board_projects (
       project_id TEXT PRIMARY KEY,
       card_prefix TEXT NOT NULL,
-      next_card_number INTEGER NOT NULL
+      next_card_number INTEGER NOT NULL,
+      concurrency_limit INTEGER NOT NULL DEFAULT 3
     )
   `;
+  const projectsTableInfo = yield* sql<{ readonly name: string }>`
+    PRAGMA table_info(project_board_projects)
+  `;
+  const projectColumns = new Set(projectsTableInfo.map((column) => column.name));
+  if (!projectColumns.has("concurrency_limit")) {
+    yield* sql`
+      ALTER TABLE project_board_projects ADD COLUMN concurrency_limit INTEGER NOT NULL DEFAULT 3
+    `;
+  }
   yield* sql`
     CREATE TABLE IF NOT EXISTS project_board_milestones (
       milestone_id TEXT PRIMARY KEY,
@@ -522,6 +694,11 @@ const make = Effect.gen(function* () {
     thread_linked_at AS "threadLinkedAt", reviewed_at AS "reviewedAt",
     priority AS "priority", labels AS "labels", checklist AS "checklist",
     milestone_id AS "milestoneId",
+    branch AS "branch", base_branch AS "baseBranch",
+    launch_state AS "launchState", launch_error AS "launchError",
+    building_since AS "buildingSince",
+    merge_conflict_at AS "mergeConflictAt",
+    queue_order AS "queueOrder",
     done_at AS "doneAt", archived_at AS "archivedAt",
     created_at AS "createdAt", updated_at AS "updatedAt"
   `;
@@ -656,7 +833,8 @@ const make = Effect.gen(function* () {
       SELECT
         project_id AS "projectId",
         card_prefix AS "cardPrefix",
-        next_card_number AS "nextCardNumber"
+        next_card_number AS "nextCardNumber",
+        COALESCE(concurrency_limit, ${PROJECT_BOARD_DEFAULT_CONCURRENCY_LIMIT}) AS "concurrencyLimit"
       FROM project_board_projects
       WHERE project_id = ${projectId}
     `,
@@ -669,9 +847,30 @@ const make = Effect.gen(function* () {
       SELECT
         project_id AS "projectId",
         card_prefix AS "cardPrefix",
-        next_card_number AS "nextCardNumber"
+        next_card_number AS "nextCardNumber",
+        COALESCE(concurrency_limit, ${PROJECT_BOARD_DEFAULT_CONCURRENCY_LIMIT}) AS "concurrencyLimit"
       FROM project_board_projects
       ORDER BY project_id ASC
+    `,
+  });
+
+  const getSendCounterRow = SqlSchema.findOneOption({
+    Request: ProjectBoardCardId,
+    Result: SendCounterRow,
+    execute: (cardId) => sql`
+      SELECT send_counter AS "sendCounter"
+      FROM project_board_cards
+      WHERE card_id = ${cardId}
+    `,
+  });
+
+  const maxQueueOrderForProject = SqlSchema.findOne({
+    Request: ProjectId,
+    Result: MaxQueueOrderRow,
+    execute: (projectId) => sql`
+      SELECT COALESCE(MAX(queue_order), 0) AS "maxOrder"
+      FROM project_board_cards
+      WHERE project_id = ${projectId} AND queue_order IS NOT NULL
     `,
   });
 
@@ -682,7 +881,7 @@ const make = Effect.gen(function* () {
       INSERT INTO project_board_cards (
         card_id, project_id, ref_prefix, ref_number, column_key, position, title, notes, prompt,
         thread_id, thread_linked_at, priority, labels, checklist, milestone_id,
-        done_at, archived_at, created_at, updated_at
+        building_since, done_at, archived_at, created_at, updated_at
       )
       VALUES (
         ${card.id}, ${card.projectId}, ${card.refPrefix}, ${card.refNumber}, ${card.column},
@@ -694,6 +893,7 @@ const make = Effect.gen(function* () {
         ${card.title}, ${card.notes}, ${card.prompt}, ${card.threadId},
         ${card.threadId === null ? null : card.createdAt},
         ${card.priority}, ${card.labels}, ${card.checklist}, ${card.milestoneId},
+        ${card.column === "building" ? card.createdAt : null},
         ${card.column === "done" ? card.createdAt : null}, NULL,
         ${card.createdAt}, ${card.createdAt}
       )
@@ -716,6 +916,12 @@ const make = Effect.gen(function* () {
         priority = ${card.priority},
         labels = ${card.labels},
         milestone_id = ${card.milestoneId},
+        branch = CASE WHEN ${card.clearLaunch ? 1 : 0} = 1 THEN NULL ELSE branch END,
+        base_branch = CASE WHEN ${card.clearLaunch ? 1 : 0} = 1 THEN NULL ELSE base_branch END,
+        launch_state = CASE WHEN ${card.clearLaunch ? 1 : 0} = 1 THEN NULL ELSE launch_state END,
+        launch_error = CASE WHEN ${card.clearLaunch ? 1 : 0} = 1 THEN NULL ELSE launch_error END,
+        merge_conflict_at = CASE WHEN ${card.clearLaunch ? 1 : 0} = 1 THEN NULL ELSE merge_conflict_at END,
+        queue_order = CASE WHEN ${card.threadId !== null ? 1 : 0} = 1 THEN NULL ELSE queue_order END,
         updated_at = ${card.updatedAt}
       WHERE card_id = ${card.cardId}
       RETURNING ${cardColumns}
@@ -773,6 +979,19 @@ const make = Effect.gen(function* () {
         END,
         archived_at = CASE
           WHEN ${card.column} = 'done' THEN archived_at
+          ELSE NULL
+        END,
+        building_since = CASE
+          WHEN ${card.column} <> 'building' THEN building_since
+          WHEN column_key = 'building' THEN building_since
+          ELSE ${card.updatedAt}
+        END,
+        merge_conflict_at = CASE
+          WHEN ${card.column} = 'review' THEN merge_conflict_at
+          ELSE NULL
+        END,
+        queue_order = CASE
+          WHEN ${card.column} = 'todo' THEN queue_order
           ELSE NULL
         END,
         updated_at = ${card.updatedAt}
@@ -857,6 +1076,12 @@ const make = Effect.gen(function* () {
         thread_id = NULL,
         thread_linked_at = NULL,
         milestone_id = NULL,
+        branch = NULL,
+        base_branch = NULL,
+        launch_state = NULL,
+        launch_error = NULL,
+        merge_conflict_at = NULL,
+        queue_order = NULL,
         position = (
           SELECT COALESCE(MAX(target.position), 0) + ${POSITION_STEP}
           FROM project_board_cards AS target
@@ -869,28 +1094,116 @@ const make = Effect.gen(function* () {
     `,
   });
 
-  const linkStartedThreadRow = SqlSchema.findOneOption({
-    Request: LinkStartedThreadRequest,
+  const getLaunchAttemptRow = SqlSchema.findOneOption({
+    Request: ProjectBoardCardId,
+    Result: LaunchAttemptRow,
+    execute: (cardId) => sql`
+      SELECT thread_id AS "threadId", launch_state AS "launchState",
+        launch_attempt AS "launchAttempt"
+      FROM project_board_cards
+      WHERE card_id = ${cardId}
+    `,
+  });
+
+  const startRow = SqlSchema.findOneOption({
+    Request: RequestStartRequest,
     Result: ProjectBoardCardRow,
     execute: (card) => sql`
       UPDATE project_board_cards
       SET
         thread_id = ${card.threadId},
         thread_linked_at = ${card.updatedAt},
+        launch_attempt = ${card.launchAttempt},
+        launch_state = 'pending',
+        launch_error = NULL,
+        branch = NULL,
+        base_branch = NULL,
+        merge_conflict_at = NULL,
+        queue_order = NULL,
+        building_since = CASE
+          WHEN column_key = 'building' THEN COALESCE(building_since, ${card.updatedAt})
+          ELSE ${card.updatedAt}
+        END,
+        position = CASE
+          WHEN column_key = 'building' THEN position
+          ELSE (
+            SELECT COALESCE(MAX(target.position), 0) + ${POSITION_STEP}
+            FROM project_board_cards AS target
+            WHERE target.project_id = project_board_cards.project_id
+              AND target.column_key = 'building'
+          )
+        END,
         column_key = 'building',
         done_at = NULL,
         archived_at = NULL,
-        position = (
-          SELECT COALESCE(MAX(target.position), 0) + ${POSITION_STEP}
-          FROM project_board_cards AS target
-          WHERE target.project_id = project_board_cards.project_id
-            AND target.column_key = 'building'
-            AND target.card_id <> project_board_cards.card_id
-        ),
         updated_at = ${card.updatedAt}
-      WHERE card_id = ${card.cardId}
+      WHERE card_id = ${card.cardId} AND thread_id IS NULL
       RETURNING ${cardColumns}
     `,
+  });
+
+  const retryLaunchRow = SqlSchema.findOneOption({
+    Request: RetryLaunchRequest,
+    Result: ProjectBoardCardRow,
+    execute: (card) => sql`
+      UPDATE project_board_cards
+      SET launch_state = 'pending', launch_error = NULL, updated_at = ${card.updatedAt}
+      WHERE card_id = ${card.cardId} AND launch_state = 'failed'
+      RETURNING ${cardColumns}
+    `,
+  });
+
+  const recordLaunchBranchRow = SqlSchema.findOneOption({
+    Request: RecordLaunchBranchRequest,
+    Result: ProjectBoardCardRow,
+    execute: (card) => sql`
+      UPDATE project_board_cards
+      SET branch = ${card.branch}, base_branch = ${card.baseBranch}, updated_at = ${card.updatedAt}
+      WHERE card_id = ${card.cardId} AND thread_id = ${card.threadId} AND launch_state = 'pending'
+      RETURNING ${cardColumns}
+    `,
+  });
+
+  const finishLaunchRow = SqlSchema.findOneOption({
+    Request: FinishLaunchRequest,
+    Result: ProjectBoardCardRow,
+    execute: (card) => sql`
+      UPDATE project_board_cards
+      SET
+        launch_state = ${card.error === null ? null : "failed"},
+        launch_error = ${card.error},
+        updated_at = ${card.updatedAt}
+      WHERE card_id = ${card.cardId} AND thread_id = ${card.threadId} AND launch_state = 'pending'
+      RETURNING ${cardColumns}
+    `,
+  });
+
+  const requestStartInTransaction = Effect.fn(
+    "ProjectBoardCardsRepository.requestStartInTransaction",
+  )(function* (input: {
+    readonly cardId: ProjectBoardCardId;
+    readonly threadIdForAttempt: (attempt: number) => ThreadId;
+    readonly updatedAt: string;
+  }) {
+    const current = yield* getLaunchAttemptRow(input.cardId);
+    if (Option.isNone(current)) return Option.none<ProjectBoardCard>();
+    if (current.value.threadId === null) {
+      const launchAttempt = current.value.launchAttempt + 1;
+      return yield* attachBlockersOption(
+        yield* startRow({
+          cardId: input.cardId,
+          threadId: input.threadIdForAttempt(launchAttempt),
+          launchAttempt,
+          updatedAt: input.updatedAt,
+        }),
+      );
+    }
+    if (current.value.launchState === "failed") {
+      return yield* attachBlockersOption(
+        yield* retryLaunchRow({ cardId: input.cardId, updatedAt: input.updatedAt }),
+      );
+    }
+    return yield* attachBlockersOption(yield* getRow(input.cardId));
   });
 
   const listLegacyDoingRows = SqlSchema.findAll({
@@ -1237,11 +1550,290 @@ const make = Effect.gen(function* () {
       },
       Effect.mapError(toSqlOrDecodeError("moveToProject")),
     ),
-    linkStartedThread: Effect.fn("ProjectBoardCardsRepository.linkStartedThread")(
+    requestStart: Effect.fn("ProjectBoardCardsRepository.requestStart")(
       function* (input) {
-        return yield* attachBlockersOption(yield* linkStartedThreadRow(input));
+        return yield* sql.withTransaction(requestStartInTransaction(input));
       },
-      Effect.mapError(toSqlOrDecodeError("linkStartedThread")),
+      Effect.mapError(toSqlOrDecodeError("requestStart")),
+    ),
+    moveAndStart: Effect.fn("ProjectBoardCardsRepository.moveAndStart")(
+      function* ({ threadIdForAttempt, ...move }) {
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const moved = yield* moveInTransaction(move);
+            if (Option.isNone(moved)) return moved;
+            return yield* requestStartInTransaction({
+              cardId: move.cardId,
+              threadIdForAttempt,
+              updatedAt: move.updatedAt,
+            });
+          }),
+        );
+      },
+      Effect.mapError(toSqlOrDecodeError("moveAndStart")),
+    ),
+    recordLaunchBranch: Effect.fn("ProjectBoardCardsRepository.recordLaunchBranch")(
+      function* (input) {
+        return yield* attachBlockersOption(yield* recordLaunchBranchRow(input));
+      },
+      Effect.mapError(toSqlOrDecodeError("recordLaunchBranch")),
+    ),
+    finishLaunch: Effect.fn("ProjectBoardCardsRepository.finishLaunch")(
+      function* (input) {
+        return yield* attachBlockersOption(yield* finishLaunchRow(input));
+      },
+      Effect.mapError(toSqlOrDecodeError("finishLaunch")),
+    ),
+    moveFinishedToReview: Effect.fn("ProjectBoardCardsRepository.moveFinishedToReview")(
+      function* (input) {
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const existing = yield* getRow(input.cardId);
+            if (
+              Option.isNone(existing) ||
+              existing.value.column !== "building" ||
+              existing.value.threadId !== input.threadId
+            ) {
+              return Option.none<ProjectBoardCard>();
+            }
+            return yield* moveInTransaction({
+              cardId: input.cardId,
+              projectId: existing.value.projectId,
+              column: "review",
+              beforeCardId: null,
+              updatedAt: input.updatedAt,
+            });
+          }),
+        );
+      },
+      Effect.mapError(toSqlOrDecodeError("moveFinishedToReview")),
+    ),
+    setMergeConflict: Effect.fn("ProjectBoardCardsRepository.setMergeConflict")(
+      function* (input) {
+        const updated = yield* SqlSchema.findOneOption({
+          Request: Schema.Struct({
+            cardId: ProjectBoardCardId,
+            mergeConflictAt: Schema.NullOr(Schema.String),
+            updatedAt: Schema.String,
+          }),
+          Result: ProjectBoardCardRow,
+          execute: (row) => sql`
+            UPDATE project_board_cards
+            SET merge_conflict_at = ${row.mergeConflictAt}, updated_at = ${row.updatedAt}
+            WHERE card_id = ${row.cardId}
+            RETURNING ${cardColumns}
+          `,
+        })(input);
+        return yield* attachBlockersOption(updated);
+      },
+      Effect.mapError(toSqlOrDecodeError("setMergeConflict")),
+    ),
+    completeMergeToDone: Effect.fn("ProjectBoardCardsRepository.completeMergeToDone")(
+      function* (input) {
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const existing = yield* getRow(input.cardId);
+            if (Option.isNone(existing)) return Option.none<ProjectBoardCard>();
+            yield* moveInTransaction({
+              cardId: input.cardId,
+              projectId: existing.value.projectId,
+              column: "done",
+              beforeCardId: null,
+              updatedAt: input.updatedAt,
+            });
+            const updated = yield* SqlSchema.findOneOption({
+              Request: Schema.Struct({
+                cardId: ProjectBoardCardId,
+                updatedAt: Schema.String,
+              }),
+              Result: ProjectBoardCardRow,
+              execute: (row) => sql`
+                UPDATE project_board_cards
+                SET reviewed_at = ${row.updatedAt}, updated_at = ${row.updatedAt}
+                WHERE card_id = ${row.cardId}
+                RETURNING ${cardColumns}
+              `,
+            })(input);
+            return yield* attachBlockersOption(updated);
+          }),
+        );
+      },
+      Effect.mapError(toSqlOrDecodeError("completeMergeToDone")),
+    ),
+    getSendCounter: Effect.fn("ProjectBoardCardsRepository.getSendCounter")(
+      function* (cardId) {
+        const row = yield* getSendCounterRow(cardId);
+        return Option.map(row, (value) => value.sendCounter);
+      },
+      Effect.mapError(toSqlOrDecodeError("getSendCounter")),
+    ),
+    moveSentBackToBuilding: Effect.fn("ProjectBoardCardsRepository.moveSentBackToBuilding")(
+      function* (input) {
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const existing = yield* getRow(input.cardId);
+            if (Option.isNone(existing)) return Option.none<ProjectBoardCard>();
+            yield* moveInTransaction({
+              cardId: input.cardId,
+              projectId: existing.value.projectId,
+              column: "building",
+              beforeCardId: null,
+              updatedAt: input.updatedAt,
+            });
+            const updated = yield* SqlSchema.findOneOption({
+              Request: Schema.Struct({
+                cardId: ProjectBoardCardId,
+                updatedAt: Schema.String,
+              }),
+              Result: ProjectBoardCardRow,
+              execute: (row) => sql`
+                UPDATE project_board_cards
+                SET
+                  reviewed_at = ${row.updatedAt},
+                  building_since = ${row.updatedAt},
+                  merge_conflict_at = NULL,
+                  queue_order = NULL,
+                  send_counter = send_counter + 1,
+                  updated_at = ${row.updatedAt}
+                WHERE card_id = ${row.cardId}
+                RETURNING ${cardColumns}
+              `,
+            })(input);
+            return yield* attachBlockersOption(updated);
+          }),
+        );
+      },
+      Effect.mapError(toSqlOrDecodeError("moveSentBackToBuilding")),
+    ),
+    incrementSendCounter: Effect.fn("ProjectBoardCardsRepository.incrementSendCounter")(
+      function* (input) {
+        const updated = yield* SqlSchema.findOneOption({
+          Request: Schema.Struct({
+            cardId: ProjectBoardCardId,
+            updatedAt: Schema.String,
+          }),
+          Result: ProjectBoardCardRow,
+          execute: (row) => sql`
+            UPDATE project_board_cards
+            SET
+              building_since = ${row.updatedAt},
+              send_counter = send_counter + 1,
+              updated_at = ${row.updatedAt}
+            WHERE card_id = ${row.cardId}
+            RETURNING ${cardColumns}
+          `,
+        })(input);
+        return yield* attachBlockersOption(updated);
+      },
+      Effect.mapError(toSqlOrDecodeError("incrementSendCounter")),
+    ),
+    unlinkAndRequestStart: Effect.fn("ProjectBoardCardsRepository.unlinkAndRequestStart")(
+      function* (input) {
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const existing = yield* getRow(input.cardId);
+            if (Option.isNone(existing)) return Option.none<ProjectBoardCard>();
+            yield* sql`
+              UPDATE project_board_cards
+              SET
+                thread_id = NULL,
+                thread_linked_at = NULL,
+                branch = NULL,
+                base_branch = NULL,
+                launch_state = NULL,
+                launch_error = NULL,
+                merge_conflict_at = NULL,
+                queue_order = NULL,
+                updated_at = ${input.updatedAt}
+              WHERE card_id = ${input.cardId}
+            `;
+            return yield* requestStartInTransaction({
+              cardId: input.cardId,
+              threadIdForAttempt: input.threadIdForAttempt,
+              updatedAt: input.updatedAt,
+            });
+          }),
+        );
+      },
+      Effect.mapError(toSqlOrDecodeError("unlinkAndRequestStart")),
+    ),
+    queueCards: Effect.fn("ProjectBoardCardsRepository.queueCards")(
+      function* (input) {
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            if (input.cardIds.length === 0) {
+              const [rows, edges] = yield* Effect.all([
+                listByProjectRows(input.projectId),
+                listBlockersByProjectRows(input.projectId),
+              ]);
+              return attachBlockersToList(rows, edges);
+            }
+            let { maxOrder } = yield* maxQueueOrderForProject(input.projectId);
+            const seen = new Set<ProjectBoardCardId>();
+            for (const cardId of input.cardIds) {
+              if (seen.has(cardId)) continue;
+              seen.add(cardId);
+              const existing = yield* getRow(cardId);
+              if (
+                Option.isNone(existing) ||
+                existing.value.projectId !== input.projectId ||
+                existing.value.column !== "todo" ||
+                existing.value.queueOrder !== null ||
+                existing.value.threadId !== null
+              ) {
+                continue;
+              }
+              maxOrder += 1;
+              yield* sql`
+                UPDATE project_board_cards
+                SET queue_order = ${maxOrder}, updated_at = ${input.updatedAt}
+                WHERE card_id = ${cardId}
+                  AND project_id = ${input.projectId}
+                  AND column_key = 'todo'
+                  AND queue_order IS NULL
+                  AND thread_id IS NULL
+              `;
+            }
+            const [rows, edges] = yield* Effect.all([
+              listByProjectRows(input.projectId),
+              listBlockersByProjectRows(input.projectId),
+            ]);
+            return attachBlockersToList(rows, edges);
+          }),
+        );
+      },
+      Effect.mapError(toSqlOrDecodeError("queueCards")),
+    ),
+    unqueueCard: Effect.fn("ProjectBoardCardsRepository.unqueueCard")(
+      function* (input) {
+        const updated = yield* SqlSchema.findOneOption({
+          Request: Schema.Struct({
+            cardId: ProjectBoardCardId,
+            updatedAt: Schema.String,
+          }),
+          Result: ProjectBoardCardRow,
+          execute: (row) => sql`
+            UPDATE project_board_cards
+            SET queue_order = NULL, updated_at = ${row.updatedAt}
+            WHERE card_id = ${row.cardId}
+            RETURNING ${cardColumns}
+          `,
+        })(input);
+        return yield* attachBlockersOption(updated);
+      },
+      Effect.mapError(toSqlOrDecodeError("unqueueCard")),
+    ),
+    setConcurrencyLimit: Effect.fn("ProjectBoardCardsRepository.setConcurrencyLimit")(
+      function* ({ projectId, defaultPrefix, limit }) {
+        yield* sql`
+          INSERT INTO project_board_projects (
+            project_id, card_prefix, next_card_number, concurrency_limit
+          )
+          VALUES (${projectId}, ${defaultPrefix}, 1, ${limit})
+          ON CONFLICT(project_id) DO UPDATE SET concurrency_limit = excluded.concurrency_limit
+        `;
+      },
+      Effect.mapError(toSqlOrDecodeError("setConcurrencyLimit")),
     ),
     delete: Effect.fn("ProjectBoardCardsRepository.delete")(
       function* (cardId) {

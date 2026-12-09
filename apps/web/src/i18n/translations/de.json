@@ -9204,6 +9204,14 @@
     ")…"
   ],
   "f3ff260a15bce466": "Meilensteine…",
+  "79b70fd0dcdeb4b7": [
+    "Parallelitätslimit (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")…"
+  ],
   "1d716405b9369793": "Board konnte nicht geladen werden",
   "9bbecec926c3b695": "Wiederholen",
   "fed71aaee2c0bf20": "Arbeit über alle Projekte hinweg planen",
@@ -9307,9 +9315,17 @@
   "69cbfb1272fdab0f": "Prompt kopieren",
   "a8a44fa2fe5e6d52": ["Karte ", ["title"], " verschieben"],
   "b7e516bfb83821e4": "Verschieben nach",
+  "06233c411bc2628b": "Keine Änderungen",
   "989b1deb920c1f70": "Als geprüft markieren",
   "b43a403f5c345ba1": "Erledigt",
   "ff6c392262a3629b": "Thread starten",
+  "7b4a8189bf52a178": "In Warteschlange",
+  "766c460abf02c720": "Aus Warteschlange entfernen",
+  "55b936e3014e16c8": "Diff öffnen",
+  "1ec524bcded27152": "Zusammenführen",
+  "5a8725609a7298fe": "Zum Lösen zurücksenden",
+  "f2ed4fff3c94994f": "Zurücksenden",
+  "c42d81f38ee3d84b": "Worktree entfernen",
   "7943a27613e9c822": "Prompt kopieren",
   "f5b66c481aa3e4df": "Bearbeiten",
   "78253300f9f94d2b": "Verschieben nach",
@@ -9361,6 +9377,17 @@
       "v": "v"
     }
   ],
+  "b10625d4e54793ec": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · von ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "4fc9e27415880cc4": "Board",
   "9eda62107551fc6d": "Alle Projekte",
   "f798950d48d715f9": "Noch keine Karten",
@@ -9388,6 +9415,8 @@
   "12ba7656499a5d7b": [["name"], " umbenennen"],
   "d810ec7c6078968a": [["name"], " löschen"],
   "dda0b75fc5854fda": "Löschen",
+  "1401274934a4f4ad": "Parallelitätslimit konnte nicht aktualisiert werden",
+  "3761d490e17a85e5": "Parallelitätslimit konnte nicht aktualisiert werden.",
   "b1fbff95c333762a": "Karten-ID-Präfix",
   "89cd76d461a466e2": [
     "Neue Karten in ",
@@ -9418,6 +9447,30 @@
       "v": "v"
     },
     " werden nach „Kein Meilenstein“ verschoben."
+  ],
+  "ee6f4412294c605a": "Parallelitätslimit",
+  "61882371406170bc": [
+    "Maximale Anzahl gleichzeitig laufender Karten in der Warteschlange in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "5c61fa69faccbc6b": "Parallele Karten",
+  "d9190a02f774bc07": [
+    "Gib eine Zahl zwischen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " und",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ein."
   ],
   "56a9a2b6800dc38a": [
     ["cardRef"],
@@ -9456,6 +9509,23 @@
       }
     ]
   ],
+  "b2d83953d528135f": "Worktree konnte nicht entfernt werden",
+  "ca2d41c5538eab57": "Worktree konnte nicht entfernt werden.",
+  "6de5c6209ed9171a": "Worktree entfernt",
+  "8c8165d6134b4078": "Karte konnte nicht zusammengeführt werden",
+  "ca88d32bcf6c2a9f": "Karte konnte nicht zusammengeführt werden.",
+  "b23f85a777e5e54b": "Merge-Konflikt",
+  "42c8d5647c2af63c": "Zurücksenden, um den Konflikt vor dem Zusammenführen zu lösen.",
+  "494fa59882344367": [["cardRef"], " zusammengeführt"],
+  "0b3f4d8b1d156503": "Worktree entfernen",
+  "c4208b8df8a84139": "Karte konnte nicht zurückgesendet werden",
+  "0353baceaa8c0ca8": "Feedback konnte nicht an den verknüpften Thread gesendet werden.",
+  "a2a4efdb352612a1": "Karte konnte nicht erneut versucht werden",
+  "77cd592f17365a18": "Karte konnte nicht erneut versucht werden.",
+  "249d2ce9882488c3": "Karten konnten nicht in die Warteschlange gestellt werden",
+  "1b8a49a9cfcc2566": "Karten konnten nicht in die Warteschlange gestellt werden.",
+  "07cad9e2f0c7d3ff": "Karte konnte nicht aus der Warteschlange entfernt werden",
+  "9e763356bf9c3df0": "Karte konnte nicht aus der Warteschlange entfernt werden.",
   "d917512a87e8458d": "Board als Markdown kopiert",
   "f19b7e5e9baceb57": "Board konnte nicht kopiert werden",
   "161f5cfcefb404fe": "läuft",
@@ -9474,6 +9544,9 @@
   "e195b15ac0be5ed8": ["Karte schnell zu ", ["column"], " hinzufügen"],
   "4bdd69d2b43552e3": ["Projekt für Schnelleingabe: ", ["project"]],
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
+  "eb5b11ee4b0e5379": ["Warteschlange #", ["rank"]],
+  "f3b219fda44c8957": "In Warteschlange",
+  "866bd57e6d130fb9": ["Karten filtern, die auf Eingabe warten (", ["refs"], ")"],
   "e04dc7ddd1312199": [
     [
       "count",
@@ -9485,7 +9558,6 @@
     ]
   ],
   "1a7756ff0f96c927": "Alle starten",
-  "b8c8b7b567306bac": "Alle starten (demnächst verfügbar)",
   "5ced38e8849eda2d": ["Archivierte ausblenden (", ["count"], ")"],
   "6ddd6cfe9ceba5cc": ["Archivierte anzeigen (", ["count"], ")"],
   "993710fc0662fbaf": "Aktionen für Spalte Erledigt",
@@ -9507,6 +9579,36 @@
       }
     ]
   ],
+  "3ced209394011731": "Beschreibe, was geändert werden muss…",
+  "cda420249fae33b9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " Karte mit ",
+          ["model"],
+          " starten? Bis zu ",
+          ["limit"],
+          " laufen gleichzeitig."
+        ],
+        "other": [
+          ["count"],
+          " Karten mit ",
+          ["model"],
+          " starten? Bis zu ",
+          ["limit"],
+          " laufen gleichzeitig."
+        ]
+      }
+    ]
+  ],
+  "ef0a26c571874b77": "Merge-Konflikt",
+  "70fa7f22f38895f3": "Startet",
+  "512969dda2292ce4": "Läuft",
+  "626ac31c433b9a4c": "Eingabe erforderlich",
+  "2e40bd10322d7191": "Fehlgeschlagen",
   "3fe9728594a7340c": "Filter zurücksetzen",
   "6c0a7356da0477e1": "Karten hier ablegen",
   "325f8edb75816618": [
@@ -9537,6 +9639,19 @@
     " dauerhaft vom Board entfernt."
   ],
   "c71187ff8cff5f6d": "Archivierte Karten sind standardmäßig in Erledigt ausgeblendet und können jederzeit wiederhergestellt werden.",
+  "fe51821664f180d3": "Zurück zu In Arbeit senden",
+  "ca94089655cfb46f": [
+    "Feedback an ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " senden und zurück zu In Arbeit verschieben."
+  ],
+  "a1dc7fedbdc7d0e6": "Feedback",
+  "22bd7d769d80c9dc": "Alle Karten starten",
+  "d2cda203df31d03d": "Wähle ein Standardmodell für dieses Projekt, bevor du Karten startest.",
+  "61a51a2156de1172": "Alle starten",
   "c854116a8e353184": [
     [
       "count",
@@ -9614,8 +9729,7 @@
   "1278b2564e8de063": "Hoch",
   "eedfcd52c396c4ca": "Konnte nicht zum Board hinzugefügt werden",
   "c04c905fecfdcca5": "Zum Board hinzugefügt",
-  "170a65c89426fe11": "Thread konnte nicht gestartet werden",
-  "dacc56475282c993": "Thread wurde gestartet, aber die Karte konnte nicht verknüpft werden",
+  "09bb237fee3cb81b": "Karte konnte nicht gestartet werden",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " Min. ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " Std. ", ["minutes"], " Min."],
@@ -11439,7 +11553,6 @@
       "v": "v"
     }
   ],
-  "55b936e3014e16c8": "Diff öffnen",
   "61ec59d311a6d89f": "Eingereiht",
   "faafe7a671300409": "Läuft",
   "38d6f9a6c39ef905": "Wartet",
@@ -11801,6 +11914,7 @@
   "39ca71ea767d048c": "Die Zwischenablage-API ist beim Kopieren der fehlgeschlagenen Nachricht nicht verfügbar.",
   "9c010b165435c01c": "Die fehlgeschlagene Nachricht konnte nicht in die Zwischenablage kopiert werden.",
   "ae723392915714b5": "Hintergrundaufgabe fehlgeschlagen",
+  "170a65c89426fe11": "Thread konnte nicht gestartet werden",
   "c88afa0588d3f7a7": "Entwurf öffnen",
   "5df7a0256a6d139b": "Stelle diesen Prompt wieder her, nachdem die Frage des Agenten beantwortet ist.",
   "5608ecc50b01947d": "Abgelegte Rechner können nicht in eine Antwort",

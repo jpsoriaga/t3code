@@ -12,7 +12,9 @@ import {
 import {
   defaultProjectBoardCardPrefix,
   EnvironmentId,
+  isProjectBoardThreadWaitingForInput,
   openProjectBoardBlockers,
+  PROJECT_BOARD_DEFAULT_CONCURRENCY_LIMIT,
   ProjectId,
   type ProjectBoardCard,
   type ProjectBoardCardId,
@@ -26,6 +28,7 @@ import { T, useGT, Var } from "gt-react";
 import {
   CircleAlertIcon,
   FlagIcon,
+  GaugeIcon,
   HashIcon,
   KanbanIcon,
   MoreHorizontalIcon,
@@ -70,11 +73,13 @@ import type { ProjectBoardLinkedThread } from "./ProjectBoardCardItem";
 import { registerActiveBoardCopyHandler } from "./boardActionBus";
 import {
   boardAllProjectsLastProjectStorageKey,
+  boardThreadActivity,
   isBoardLinkedThreadReadyToReview,
   resolveAllProjectsDefaultProjectId,
 } from "./boardPreferences";
 import { resolveSameProjectBeforeCardId } from "./projectBoardDnd";
 import {
+  ProjectBoardConcurrencyDialog,
   ProjectBoardMilestonesDialog,
   ProjectBoardPrefixDialog,
 } from "./ProjectBoardSettingsDialogs";
@@ -83,20 +88,23 @@ import {
   BoardMultiSelectFilter,
   BoardReadyToReviewBadge,
   BoardSearchInput,
+  BoardWaitingForInputBadge,
   collectBoardLabels,
   commandErrorMessage,
   filterCardsByLabels,
   ProjectBoardArchiveAllDialog,
   ProjectBoardColumnsView,
   ProjectBoardDeleteDialog,
+  ProjectBoardSendBackDialog,
   ProjectBoardSkeleton,
   useArchiveBoardCard,
   useBlockedMoveFeedback,
+  useBoardCardActions,
   useCopyBoardMarkdown,
   useReviewBoardCard,
   useSaveBoardCard,
 } from "./ProjectBoardShared";
-import { useStartBoardCardThread } from "./useStartBoardCardThread";
+import { useStartBoardCard } from "./useStartBoardCard";
 
 type DialogState =
   | { readonly mode: "create"; readonly column: ProjectBoardColumn }
@@ -172,6 +180,7 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
   );
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [filterWaitingForInput, setFilterWaitingForInput] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [showArchived, setShowArchived] = useLocalStorage(
     `t3code:board-show-archived:${environmentId}`,
@@ -210,9 +219,16 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
     (total, card) => total + (card.column === "done" && isProjectBoardCardArchived(card) ? 1 : 0),
     0,
   );
-  const visibleCards = showArchived
+  const archiveFilteredCards = showArchived
     ? searchFilteredCards
     : searchFilteredCards.filter((card) => !isProjectBoardCardArchived(card));
+  const waitingForInputCards = archiveFilteredCards.filter((card) => {
+    if (card.threadId === null) return false;
+    const activity = boardThreadActivity(liveThreadsById.get(card.threadId) ?? null);
+    return activity !== null && isProjectBoardThreadWaitingForInput(activity);
+  });
+  const waitingForInputActive = filterWaitingForInput && waitingForInputCards.length > 0;
+  const visibleCards = waitingForInputActive ? waitingForInputCards : archiveFilteredCards;
   const visibleNonArchivedDoneCards = visibleCards.filter(
     (card) => card.column === "done" && !isProjectBoardCardArchived(card),
   );
@@ -272,9 +288,22 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
     projects: environmentProjects,
   });
   const canStartThread = useAtomValue(
-    projectBoardEnvironment.linkStartedThread.permissionAtom(environmentId),
+    projectBoardEnvironment.startCard.permissionAtom(environmentId),
   );
-  const startThread = useStartBoardCardThread(environmentId);
+  const canMerge = useAtomValue(projectBoardEnvironment.mergeCard.permissionAtom(environmentId));
+  const canRemoveWorktree = useAtomValue(
+    projectBoardEnvironment.removeCardWorktree.permissionAtom(environmentId),
+  );
+  const canSendBack = useAtomValue(
+    projectBoardEnvironment.sendBackCard.permissionAtom(environmentId),
+  );
+  const canRetry = useAtomValue(projectBoardEnvironment.retryCard.permissionAtom(environmentId));
+  const canQueue = useAtomValue(projectBoardEnvironment.queueCards.permissionAtom(environmentId));
+  const canUnqueue = useAtomValue(
+    projectBoardEnvironment.unqueueCard.permissionAtom(environmentId),
+  );
+  const startThread = useStartBoardCard(environmentId);
+  const boardActions = useBoardCardActions(environmentId);
 
   const [storedLastProjectId, setStoredLastProjectId] = useLocalStorage(
     boardAllProjectsLastProjectStorageKey(environmentId),
@@ -292,6 +321,11 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
       ? (settingsByProject.get(activeSettingsProject.id)?.cardPrefix ??
         defaultProjectBoardCardPrefix(activeSettingsProject.title))
       : "";
+  const activeSettingsConcurrencyLimit =
+    activeSettingsProject !== null
+      ? (settingsByProject.get(activeSettingsProject.id)?.concurrencyLimit ??
+        PROJECT_BOARD_DEFAULT_CONCURRENCY_LIMIT)
+      : PROJECT_BOARD_DEFAULT_CONCURRENCY_LIMIT;
   const activeSettingsMilestones =
     activeSettingsProject !== null ? (milestonesByProject.get(activeSettingsProject.id) ?? []) : [];
 
@@ -316,7 +350,11 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
   const [archiveAllPending, setArchiveAllPending] = useState(false);
   const [prefixDialogOpen, setPrefixDialogOpen] = useState(false);
   const [prefixDialogSession, setPrefixDialogSession] = useState(0);
+  const [concurrencyDialogOpen, setConcurrencyDialogOpen] = useState(false);
+  const [concurrencyDialogSession, setConcurrencyDialogSession] = useState(0);
   const [milestonesDialogOpen, setMilestonesDialogOpen] = useState(false);
+  const [sendingBackCard, setSendingBackCard] = useState<ProjectBoardCard | null>(null);
+  const [sendBackPending, setSendBackPending] = useState(false);
 
   function openCreateDialog(column: ProjectBoardColumn) {
     setDialogSession((count) => count + 1);
@@ -348,7 +386,9 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
       deletingCard !== null ||
       archiveAllOpen ||
       prefixDialogOpen ||
-      milestonesDialogOpen
+      concurrencyDialogOpen ||
+      milestonesDialogOpen ||
+      sendingBackCard !== null
     ) {
       return;
     }
@@ -558,6 +598,16 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
     }
   }
 
+  async function handleSubmitSendBack(message: string) {
+    if (sendingBackCard === null || sendBackPending) return;
+    setSendBackPending(true);
+    const sent = await boardActions.sendBackCard(sendingBackCard, message);
+    setSendBackPending(false);
+    if (sent) {
+      setSendingBackCard(null);
+    }
+  }
+
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
@@ -573,6 +623,11 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
           <div className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]">
+            <BoardWaitingForInputBadge
+              cards={waitingForInputCards}
+              active={waitingForInputActive}
+              onToggle={() => setFilterWaitingForInput((current) => !current)}
+            />
             <BoardReadyToReviewBadge count={readyCount} />
             {committedCards.length > 0 ? (
               <BoardSearchInput
@@ -662,6 +717,18 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
                   >
                     <FlagIcon aria-hidden />
                     <T>Milestones…</T>
+                  </MenuItem>
+                  <MenuItem
+                    data-testid="project-board-menu-concurrency"
+                    onClick={() => {
+                      setConcurrencyDialogSession((count) => count + 1);
+                      setConcurrencyDialogOpen(true);
+                    }}
+                  >
+                    <GaugeIcon aria-hidden />
+                    <T>
+                      Concurrency limit (<Var>{activeSettingsConcurrencyLimit}</Var>)…
+                    </T>
                   </MenuItem>
                 </MenuPopup>
               </Menu>
@@ -793,6 +860,21 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
               onStartThread={canStartThread ? (card) => void startThread(card) : undefined}
               onMarkReviewed={(card) => void markReviewed(card)}
               onMarkDone={(card) => void markDone(card)}
+              onMergeCard={canMerge ? (card) => void boardActions.mergeCard(card) : undefined}
+              onRemoveWorktree={
+                canRemoveWorktree ? (card) => void boardActions.removeWorktree(card) : undefined
+              }
+              onSendBackCard={canSendBack ? setSendingBackCard : undefined}
+              onSendBackToResolve={
+                canSendBack ? (card) => void boardActions.sendBackToResolve(card) : undefined
+              }
+              onRetryCard={canRetry ? (card) => void boardActions.retryCard(card) : undefined}
+              onQueueCard={
+                canQueue
+                  ? (card) => void boardActions.queueCards(card.projectId, [card.id])
+                  : undefined
+              }
+              onUnqueueCard={canUnqueue ? (card) => void boardActions.unqueueCard(card) : undefined}
             />
           )}
         </div>
@@ -868,6 +950,27 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
           onOpenChange={setMilestonesDialogOpen}
         />
       ) : null}
+
+      {concurrencyDialogOpen && activeSettingsProject !== null ? (
+        <ProjectBoardConcurrencyDialog
+          key={concurrencyDialogSession}
+          environmentId={environmentId}
+          projectId={activeSettingsProject.id}
+          projectTitle={activeSettingsProject.title}
+          currentLimit={activeSettingsConcurrencyLimit}
+          open
+          onOpenChange={setConcurrencyDialogOpen}
+        />
+      ) : null}
+
+      <ProjectBoardSendBackDialog
+        card={sendingBackCard}
+        pending={sendBackPending}
+        onOpenChange={(open) => {
+          if (!open) setSendingBackCard(null);
+        }}
+        onSubmit={(message) => void handleSubmitSendBack(message)}
+      />
     </SidebarInset>
   );
 }

@@ -7,6 +7,7 @@ import type {
   PendingProjectBoardProjectMove,
 } from "@t3tools/client-runtime/state/project-board";
 import {
+  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProjectBoardCardId,
   ProjectBoardChecklistItemId,
@@ -89,12 +90,33 @@ const mockState = vi.hoisted(() => ({
   })),
   editChecklist: vi.fn(async (_args: unknown) => ({ _tag: "Success" as const, value: undefined })),
   setArchived: vi.fn(async (_args: unknown) => ({ _tag: "Success" as const, value: undefined })),
+  sendBackCard: vi.fn(async (_args: unknown) => ({ _tag: "Success" as const, value: undefined })),
+  queueCards: vi.fn(async (_args: unknown) => ({ _tag: "Success" as const, value: undefined })),
+  unqueueCard: vi.fn(async (_args: unknown) => ({ _tag: "Success" as const, value: undefined })),
+  mergeCard: vi.fn(async (_args: unknown) => ({
+    _tag: "Success" as const,
+    value: { status: "merged" as const },
+  })),
+  removeCardWorktree: vi.fn(async (_args: unknown) => ({
+    _tag: "Success" as const,
+    value: undefined,
+  })),
+  retryCard: vi.fn(async (_args: unknown) => ({ _tag: "Success" as const, value: undefined })),
+  serverConfigs: new Map<EnvironmentId, unknown>(),
+  providersByEnvironment: new Map<EnvironmentId, ReadonlyArray<unknown>>(),
+  cardDiffStats: null as { filesChanged: number; additions: number; deletions: number } | null,
   editChecklistToken: null as unknown,
   setArchivedToken: null as unknown,
   createCardToken: null as unknown,
   updateCardToken: null as unknown,
   moveCardToken: null as unknown,
   moveCardToProjectToken: null as unknown,
+  sendBackCardToken: null as unknown,
+  queueCardsToken: null as unknown,
+  unqueueCardToken: null as unknown,
+  mergeCardToken: null as unknown,
+  removeCardWorktreeToken: null as unknown,
+  retryCardToken: null as unknown,
 }));
 
 vi.mock("~/state/entities", async (importOriginal) => {
@@ -104,7 +126,15 @@ vi.mock("~/state/entities", async (importOriginal) => {
     useProject: () => DEMO_PROJECTS[0],
     useProjects: () => DEMO_PROJECTS,
     useThreadShellsForProjectRefs: () => mockState.liveThreads,
-    useServerConfigs: () => [],
+    useServerConfigs: () => mockState.serverConfigs,
+  };
+});
+
+vi.mock("~/state/environments", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/state/environments")>();
+  return {
+    ...actual,
+    useEnvironmentProviders: () => mockState.providersByEnvironment,
   };
 });
 
@@ -146,7 +176,9 @@ vi.mock("~/state/query", () => ({
     data:
       atom && typeof atom === "object" && "kind" in atom && atom.kind === "projectSettings"
         ? { projects: mockState.projectSettings }
-        : { cards: mockState.cards },
+        : atom && typeof atom === "object" && "kind" in atom && atom.kind === "cardDiffStats"
+          ? mockState.cardDiffStats
+          : { cards: mockState.cards },
     dataUpdatedAt: 1,
     error: null,
     failure: null,
@@ -165,16 +197,29 @@ vi.mock("~/state/projectBoard", async () => {
   const moveCardToProject = { permissionAtom: () => allow };
   const editChecklist = { permissionAtom: () => allow };
   const setArchived = { permissionAtom: () => allow };
+  const sendBackCard = { permissionAtom: () => allow };
+  const queueCards = { permissionAtom: () => allow };
+  const unqueueCard = { permissionAtom: () => allow };
+  const mergeCard = { permissionAtom: () => allow };
+  const removeCardWorktree = { permissionAtom: () => allow };
+  const retryCard = { permissionAtom: () => allow };
   mockState.editChecklistToken = editChecklist;
   mockState.setArchivedToken = setArchived;
   mockState.createCardToken = createCard;
   mockState.updateCardToken = updateCard;
   mockState.moveCardToken = moveCard;
   mockState.moveCardToProjectToken = moveCardToProject;
+  mockState.sendBackCardToken = sendBackCard;
+  mockState.queueCardsToken = queueCards;
+  mockState.unqueueCardToken = unqueueCard;
+  mockState.mergeCardToken = mergeCard;
+  mockState.removeCardWorktreeToken = removeCardWorktree;
+  mockState.retryCardToken = retryCard;
   return {
     projectBoardEnvironment: {
       cards: () => ({ kind: "cards" }),
       projectSettings: () => ({ kind: "projectSettings" }),
+      cardDiffStats: () => ({ kind: "cardDiffStats" }),
       pendingMoves: () => mockState.pendingMovesAtom,
       pendingProjectMoves: () => mockState.pendingProjectMovesAtom,
       pendingChecklistEdits: () => mockState.pendingChecklistEditsAtom,
@@ -185,7 +230,14 @@ vi.mock("~/state/projectBoard", async () => {
       updateCard,
       moveCard,
       moveCardToProject,
-      linkStartedThread: { permissionAtom: () => allow },
+      startCard: { permissionAtom: () => allow },
+      mergeCard,
+      removeCardWorktree,
+      sendBackCard,
+      retryCard,
+      queueCards,
+      unqueueCard,
+      setConcurrencyLimit: { permissionAtom: () => allow },
       deleteCard: { permissionAtom: () => allow },
       setCardPrefix: { permissionAtom: () => allow },
       createMilestone: { permissionAtom: () => allow },
@@ -210,7 +262,19 @@ vi.mock("~/state/use-atom-command", () => ({
               ? mockState.editChecklist
               : command === mockState.setArchivedToken
                 ? mockState.setArchived
-                : vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
+                : command === mockState.sendBackCardToken
+                  ? mockState.sendBackCard
+                  : command === mockState.queueCardsToken
+                    ? mockState.queueCards
+                    : command === mockState.unqueueCardToken
+                      ? mockState.unqueueCard
+                      : command === mockState.mergeCardToken
+                        ? mockState.mergeCard
+                        : command === mockState.removeCardWorktreeToken
+                          ? mockState.removeCardWorktree
+                          : command === mockState.retryCardToken
+                            ? mockState.retryCard
+                            : vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
 }));
 
 vi.mock("~/state/server", async (importOriginal) => {
@@ -264,6 +328,12 @@ function makeCard(
     readonly checklist?: ProjectBoardChecklist;
     readonly milestoneId?: ProjectBoardMilestoneId | null;
     readonly blockedBy?: ReadonlyArray<ProjectBoardCardId>;
+    readonly branch?: string | null;
+    readonly baseBranch?: string | null;
+    readonly launchState?: ProjectBoardCard["launchState"];
+    readonly launchError?: string | null;
+    readonly mergeConflictAt?: string | null;
+    readonly queueOrder?: number | null;
     readonly doneAt?: string | null;
     readonly archivedAt?: string | null;
   } = {},
@@ -286,6 +356,13 @@ function makeCard(
     checklist: options.checklist ?? [],
     milestoneId: options.milestoneId ?? null,
     blockedBy: options.blockedBy ?? [],
+    branch: options.branch ?? null,
+    baseBranch: options.baseBranch ?? null,
+    launchState: options.launchState ?? null,
+    launchError: options.launchError ?? null,
+    buildingSince: null,
+    mergeConflictAt: options.mergeConflictAt ?? null,
+    queueOrder: options.queueOrder ?? null,
     doneAt: options.doneAt ?? null,
     archivedAt: options.archivedAt ?? null,
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -1158,7 +1235,14 @@ describe("ProjectBoardPage", () => {
         makeCard("c", "Active feature", "building", 1, { milestoneId: m1.id }),
       ],
       {
-        projectSettings: [{ projectId: PROJECT_ID, cardPrefix: "T3", milestones: [m1, mEmpty] }],
+        projectSettings: [
+          {
+            projectId: PROJECT_ID,
+            cardPrefix: "T3",
+            concurrencyLimit: 3,
+            milestones: [m1, mEmpty],
+          },
+        ],
       },
     );
 
@@ -1185,11 +1269,11 @@ describe("ProjectBoardPage", () => {
     expect(noneHeader.textContent).toContain("No milestone · 1");
     await expect.element(screen.getByText("Milestone todo")).toBeVisible();
 
-    // Start all button is rendered disabled
+    // Start all button is enabled when the milestone has eligible To do cards
     const startAllButton = screen.container.querySelector<HTMLButtonElement>(
       '[data-testid="project-board-milestone-start-all"]',
     )!;
-    expect(startAllButton.disabled).toBe(true);
+    expect(startAllButton.disabled).toBe(false);
 
     // Building card displays milestone chip
     await expect
@@ -1241,5 +1325,347 @@ describe("ProjectBoardPage", () => {
     const blockedArticle = screen.container.querySelector<HTMLElement>('[data-card-id="blocked"]')!;
     expect(blockedArticle.dataset.shaking).toBe("true");
     toastSpy.mockRestore();
+  });
+
+  it("shows Start all confirm text with model and count, and queues cards on confirm", async () => {
+    const milestoneId = ProjectBoardMilestoneId.make("ms-1");
+    mockState.queueCards.mockClear();
+    mockState.serverConfigs = new Map([
+      [
+        ENVIRONMENT_ID,
+        {
+          settings: {
+            ...DEFAULT_SERVER_SETTINGS,
+            defaultModelSelection: {
+              instanceId: "claude-1",
+              model: "claude-opus-5-5",
+            },
+          },
+        },
+      ],
+    ]);
+    mockState.providersByEnvironment = new Map([
+      [
+        ENVIRONMENT_ID,
+        [
+          {
+            instanceId: "claude-1",
+            driver: "claudeAgent",
+            displayName: "Claude",
+            enabled: true,
+            installed: true,
+            auth: { status: "authenticated" },
+            models: [{ slug: "claude-opus-5-5", name: "Claude Opus 5.5" }],
+          },
+        ],
+      ],
+    ]);
+    using fixture = setup(
+      [
+        makeCard("c1", "First", "todo", 1, { milestoneId }),
+        makeCard("c2", "Second", "todo", 2, { milestoneId }),
+        makeCard("c3", "Already queued", "todo", 3, { milestoneId, queueOrder: 1 }),
+      ],
+      {
+        projectSettings: [
+          {
+            projectId: PROJECT_ID,
+            cardPrefix: "DP",
+            concurrencyLimit: 4,
+            milestones: [
+              {
+                id: milestoneId,
+                projectId: PROJECT_ID,
+                name: "v1.0",
+                position: 1024,
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+              },
+            ],
+          },
+        ],
+      },
+    );
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    await screen.getByTestId("project-board-milestone-start-all").first().click();
+    await expect
+      .element(page.getByTestId("project-board-start-all-description"))
+      .toHaveTextContent("Start 2 cards with Claude · Opus 5.5? Up to 4 run at once.");
+
+    (page.getByTestId("project-board-start-all-confirm").element() as HTMLElement).click();
+    await vi.waitFor(() => {
+      expect(mockState.queueCards).toHaveBeenCalledWith({
+        environmentId: ENVIRONMENT_ID,
+        input: { projectId: PROJECT_ID, cardIds: [cardId("c1"), cardId("c2")] },
+      });
+    });
+    mockState.serverConfigs = new Map();
+    mockState.providersByEnvironment = new Map();
+  });
+
+  it("shows Queued #N pill and allows Un-queue from the card menu", async () => {
+    mockState.unqueueCard.mockClear();
+    using fixture = setup([
+      makeCard("q1", "First queued", "todo", 1, { queueOrder: 10 }),
+      makeCard("q2", "Second queued", "todo", 2, { queueOrder: 20 }),
+    ]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    const pills = screen.container.querySelectorAll(
+      '[data-testid="project-board-card-status-pill"]',
+    );
+    expect(pills[0]?.textContent).toBe("Queued #1");
+    expect(pills[1]?.textContent).toBe("Queued #2");
+
+    await screen.getByRole("button", { name: "Card actions for First queued" }).click();
+    await page.getByTestId("project-board-card-unqueue").click();
+    await vi.waitFor(() => {
+      expect(mockState.unqueueCard).toHaveBeenCalledWith({
+        environmentId: ENVIRONMENT_ID,
+        input: { projectId: PROJECT_ID, cardId: cardId("q1") },
+      });
+    });
+  });
+
+  it("shows ?N waiting-for-input badge with refs and filters on click", async () => {
+    const t1 = ThreadId.make("thread-wait-1");
+    const t2 = ThreadId.make("thread-wait-2");
+    using fixture = setup(
+      [
+        makeCard("w1", "Needs approval", "building", 1, {
+          refPrefix: "DE",
+          refNumber: 1,
+          threadId: t1,
+        }),
+        makeCard("w2", "Asks question", "building", 2, {
+          refPrefix: "DE",
+          refNumber: 4,
+          threadId: t2,
+        }),
+        makeCard("idle", "Other task", "todo", 3, { refPrefix: "DE", refNumber: 5 }),
+      ],
+      {
+        liveThreads: [
+          {
+            id: t1,
+            projectId: PROJECT_ID,
+            title: "Wait 1",
+            archivedAt: null,
+            modelSelection: { instanceId: "claude-1", model: "claude-opus-5-5" },
+            hasPendingApprovals: true,
+            hasPendingUserInput: false,
+            latestRun: { runId: "r1", status: "waiting", completedAt: null },
+            source: {
+              status: "waiting",
+              activeRunId: "r1",
+              pendingRuntimeRequest: { blocking: true },
+              latestRunCompletedAt: null,
+            },
+          } as unknown as EnvironmentThreadShell,
+          {
+            id: t2,
+            projectId: PROJECT_ID,
+            title: "Wait 2",
+            archivedAt: null,
+            modelSelection: { instanceId: "claude-1", model: "claude-opus-5-5" },
+            hasPendingApprovals: false,
+            hasPendingUserInput: true,
+            latestRun: { runId: "r2", status: "waiting", completedAt: null },
+            source: {
+              status: "waiting",
+              activeRunId: "r2",
+              pendingRuntimeRequest: { blocking: true },
+              latestRunCompletedAt: null,
+            },
+          } as unknown as EnvironmentThreadShell,
+        ],
+      },
+    );
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    const badge = screen.getByTestId("project-board-waiting-input-badge");
+    await expect.element(badge).toHaveTextContent("?2");
+    await expect
+      .element(badge)
+      .toHaveAttribute("aria-label", "Filter cards waiting for input (DE-1, DE-4)");
+    expect(screen.container.querySelectorAll('[data-testid="project-board-card"]')).toHaveLength(3);
+
+    await badge.click();
+    await vi.waitFor(() => {
+      expect(screen.container.querySelectorAll('[data-testid="project-board-card"]')).toHaveLength(
+        2,
+      );
+    });
+  });
+
+  it("opens Send back dialog and submits required feedback", async () => {
+    mockState.sendBackCard.mockClear();
+    const threadId = ThreadId.make("thread-review");
+    using fixture = setup([
+      makeCard("rev1", "Review card", "review", 1, {
+        refPrefix: "DE",
+        refNumber: 7,
+        threadId,
+        branch: "de-7",
+        baseBranch: "main",
+      }),
+    ]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    await screen.getByTestId("project-board-card-send-back").click();
+    await expect.element(page.getByTestId("project-board-send-back-submit")).toBeDisabled();
+    await userEvent.type(page.getByTestId("project-board-send-back-input"), "Please add a test");
+    (page.getByTestId("project-board-send-back-submit").element() as HTMLElement).click();
+
+    await vi.waitFor(() => {
+      expect(mockState.sendBackCard).toHaveBeenCalledWith({
+        environmentId: ENVIRONMENT_ID,
+        input: {
+          projectId: PROJECT_ID,
+          cardId: cardId("rev1"),
+          message: "Please add a test",
+        },
+      });
+    });
+  });
+
+  it("shows Merge conflict pill and sends fixed conflict message on Send back to resolve", async () => {
+    mockState.sendBackCard.mockClear();
+    const threadId = ThreadId.make("thread-conflict");
+    using fixture = setup([
+      makeCard("conf1", "Conflicting card", "review", 1, {
+        refPrefix: "DE",
+        refNumber: 9,
+        threadId,
+        branch: "de-9",
+        baseBranch: "main",
+        mergeConflictAt: "2026-01-01T00:00:00.000Z",
+      }),
+    ]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    await expect
+      .element(screen.getByTestId("project-board-card-status-pill"))
+      .toHaveTextContent("Merge conflict");
+
+    await screen.getByTestId("project-board-card-send-back-resolve").click();
+    await vi.waitFor(() => {
+      expect(mockState.sendBackCard).toHaveBeenCalledWith({
+        environmentId: ENVIRONMENT_ID,
+        input: {
+          projectId: PROJECT_ID,
+          cardId: cardId("conf1"),
+          message:
+            "Merging `de-9` into `main` conflicts. Rebase `de-9` onto `main` (or merge `main` into it), resolve every conflict, commit, and stop.",
+        },
+      });
+    });
+  });
+
+  it("hides Ready to review on failed cards, hides Thread unavailable on failed launch, and shows No changes for empty diff", async () => {
+    const failedThreadId = ThreadId.make("thread-failed");
+    const reviewThreadId = ThreadId.make("thread-empty-diff");
+    mockState.cardDiffStats = { filesChanged: 0, additions: 0, deletions: 0 };
+    using fixture = setup(
+      [
+        makeCard("fail1", "Failed run card", "building", 1, {
+          threadId: failedThreadId,
+          threadLinkedAt: "2026-01-01T10:00:00.000Z",
+        }),
+        makeCard("launch-fail", "Launch failed card", "building", 2, {
+          threadId: ThreadId.make("missing-thread"),
+          launchState: "failed",
+          launchError: "No default model",
+        }),
+        makeCard("empty-diff", "Clean branch card", "review", 3, {
+          threadId: reviewThreadId,
+          branch: "de-10",
+          baseBranch: "main",
+        }),
+      ],
+      {
+        liveThreads: [
+          {
+            ...makeThreadShell("thread-failed", "Failed thread", {
+              runtimeStatus: "idle",
+              latestRunCompletedAt: "2026-01-01T11:00:00.000Z",
+            }),
+            source: {
+              status: "failed",
+              activeRunId: null,
+              pendingRuntimeRequest: null,
+              latestRunCompletedAt: null,
+            },
+          } as unknown as EnvironmentThreadShell,
+          makeThreadShell("thread-empty-diff", "Clean thread"),
+        ],
+      },
+    );
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    const failedCardEl = screen.container.querySelector('[data-card-id="fail1"]')!;
+    expect(
+      failedCardEl.querySelector('[data-testid="project-board-card-status-pill"]')?.textContent,
+    ).toBe("Failed");
+    expect(failedCardEl.querySelector('[data-testid="project-board-card-ready-pill"]')).toBeNull();
+
+    const launchFailEl = screen.container.querySelector('[data-card-id="launch-fail"]')!;
+    expect(launchFailEl.textContent).not.toContain("Thread unavailable");
+
+    const emptyDiffEl = screen.container.querySelector('[data-card-id="empty-diff"]')!;
+    expect(
+      emptyDiffEl.querySelector('[data-testid="project-board-card-diff-stats"]')?.textContent,
+    ).toBe("No changes");
+
+    mockState.cardDiffStats = null;
   });
 });

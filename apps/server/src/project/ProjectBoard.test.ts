@@ -1,9 +1,15 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -13,15 +19,21 @@ import {
   ProjectBoardChecklistItemId,
   ProjectBoardMilestoneId,
   ProjectBoardSetCardPrefixInput,
+  ProjectBoardSetConcurrencyLimitInput,
   ProjectId,
+  RunId,
   ThreadId,
+  type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectBoardCards from "../persistence/ProjectBoardCards.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { ServerConfig } from "../config.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProjectBoard from "./ProjectBoard.ts";
 
 const PROJECT = ProjectId.make("project-a");
@@ -67,6 +79,8 @@ const layer = ProjectBoard.layer.pipe(
             ),
           ),
       }),
+      Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+      Layer.mock(ThreadManagement.ThreadManagementService)({}),
       Layer.mock(ProjectionStore.ProjectionStoreV2)({
         getThreadShell: (threadId) => {
           const projectId = threadProjects.get(threadId);
@@ -653,47 +667,211 @@ describe("ProjectBoard prompt, link time and review", () => {
   );
 });
 
-describe("ProjectBoard.linkStartedThread", () => {
-  it.effect("links the thread and moves the card to the bottom of Doing", () =>
+describe("ProjectBoard.startCard", () => {
+  it.effect(
+    "links a new thread id, moves the card to the bottom of Building and marks it pending",
+    () =>
+      Effect.gen(function* () {
+        const board = yield* ProjectBoard.ProjectBoard;
+        const building = yield* board.createCard({
+          projectId: PROJECT,
+          column: "building",
+          title: "B",
+        });
+        const card = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "T" });
+
+        yield* TestClock.adjust("5 seconds");
+        const started = yield* board.startCard({ cardId: card.id });
+        expect(started).toMatchObject({
+          column: "building",
+          threadId: `project-board:${card.id}:1`,
+          launchState: "pending",
+          launchError: null,
+          branch: null,
+        });
+        expect(started.threadLinkedAt).toBe(started.updatedAt);
+        expect(started.buildingSince).toBe(started.updatedAt);
+        expect(started.position).toBeGreaterThan(building.position);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("is idempotent: starting twice keeps one thread id", () =>
     Effect.gen(function* () {
       const board = yield* ProjectBoard.ProjectBoard;
-      const doing = yield* board.createCard({ projectId: PROJECT, column: "building", title: "D" });
       const card = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "T" });
-
+      const first = yield* board.startCard({ cardId: card.id });
       yield* TestClock.adjust("5 seconds");
-      const linked = yield* board.linkStartedThread({ cardId: card.id, threadId: THREAD });
-      expect(linked).toMatchObject({ column: "building", threadId: THREAD });
-      expect(linked.threadLinkedAt).toBe(linked.updatedAt);
-      expect(linked.position).toBeGreaterThan(doing.position);
+      const second = yield* board.startCard({ cardId: card.id });
+      expect(second.threadId).toBe(first.threadId);
+      expect(second.updatedAt).toBe(first.updatedAt);
+    }).pipe(Effect.provide(layer)),
+  );
 
+  it.effect("retries a failed launch with the same thread id", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const card = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "T" });
+      const started = yield* board.startCard({ cardId: card.id });
+      const failed = yield* board.finishLaunch({
+        cardId: card.id,
+        threadId: started.threadId!,
+        error: "No default model",
+      });
+      expect(Option.getOrThrow(failed)).toMatchObject({
+        launchState: "failed",
+        launchError: "No default model",
+      });
+      const retried = yield* board.startCard({ cardId: card.id });
+      expect(retried).toMatchObject({
+        threadId: started.threadId,
+        launchState: "pending",
+        launchError: null,
+      });
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("starts a card dragged into Building, keeping where it was dropped", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const building = yield* board.createCard({
+        projectId: PROJECT,
+        column: "building",
+        title: "B",
+      });
+      const card = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "T" });
+      const moved = yield* board.moveCard({
+        cardId: card.id,
+        column: "building",
+        beforeCardId: building.id,
+      });
+      expect(moved).toMatchObject({ column: "building", launchState: "pending" });
+      expect(moved.threadId).not.toBeNull();
       const { cards } = yield* board.listCards({ projectId: PROJECT });
       expect(cards.filter((item) => item.column === "building").map((item) => item.id)).toEqual([
-        doing.id,
         card.id,
+        building.id,
       ]);
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("rejects a thread of another project and an unknown card, leaving the card", () =>
+  it.effect("does not start a card that already has a thread when it moves into Building", () =>
     Effect.gen(function* () {
       const board = yield* ProjectBoard.ProjectBoard;
-      const card = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "T" });
+      const card = yield* board.createCard({
+        projectId: PROJECT,
+        column: "review",
+        title: "R",
+        threadId: THREAD,
+      });
+      const moved = yield* board.moveCard({ cardId: card.id, column: "building" });
+      expect(moved).toMatchObject({ threadId: THREAD, launchState: null });
+    }).pipe(Effect.provide(layer)),
+  );
 
-      const foreign = yield* board
-        .linkStartedThread({ cardId: card.id, threadId: OTHER_THREAD })
-        .pipe(Effect.flip);
-      expect(foreign._tag).toBe("ProjectBoardThreadNotInProjectError");
+  it.effect("refuses a blocked card and an unknown card, leaving the card in Todo", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const blocker = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "A" });
+      const card = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "B" });
+      yield* board.updateCard({ cardId: card.id, blockedBy: [blocker.id] });
 
-      const missing = yield* board
-        .linkStartedThread({ cardId: MISSING_CARD, threadId: THREAD })
-        .pipe(Effect.flip);
+      const blocked = yield* board.startCard({ cardId: card.id }).pipe(Effect.flip);
+      expect(blocked._tag).toBe("ProjectBoardCardBlockedError");
+      const missing = yield* board.startCard({ cardId: MISSING_CARD }).pipe(Effect.flip);
       expect(missing._tag).toBe("ProjectBoardCardNotFoundError");
 
       const { cards } = yield* board.listCards({ projectId: PROJECT });
       expect(cards.find((item) => item.id === card.id)).toMatchObject({
         column: "todo",
         threadId: null,
+        launchState: null,
       });
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("starts again with a new thread id after the thread was unlinked", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const card = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "T" });
+      const first = yield* board.startCard({ cardId: card.id });
+      yield* board.recordLaunchBranch({
+        cardId: card.id,
+        threadId: first.threadId!,
+        branch: "pb-1",
+        baseBranch: "main",
+      });
+      const unlinked = yield* board.updateCard({ cardId: card.id, threadId: null });
+      expect(unlinked).toMatchObject({ branch: null, baseBranch: null, launchState: null });
+      const second = yield* board.startCard({ cardId: card.id });
+      expect(second.threadId).toBe(`project-board:${card.id}:2`);
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("ProjectBoard launch bookkeeping", () => {
+  it.effect("records the branch and finishes only the launch the card still waits on", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const card = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "T" });
+      const started = yield* board.startCard({ cardId: card.id });
+      const threadId = started.threadId!;
+
+      const stale = yield* board.finishLaunch({ cardId: card.id, threadId: THREAD, error: null });
+      expect(Option.isNone(stale)).toBe(true);
+
+      const branched = yield* board.recordLaunchBranch({
+        cardId: card.id,
+        threadId,
+        branch: "pb-1",
+        baseBranch: "main",
+      });
+      expect(Option.getOrThrow(branched)).toMatchObject({ branch: "pb-1", baseBranch: "main" });
+      const done = yield* board.finishLaunch({ cardId: card.id, threadId, error: null });
+      expect(Option.getOrThrow(done)).toMatchObject({ launchState: null, branch: "pb-1" });
+
+      const again = yield* board.finishLaunch({ cardId: card.id, threadId, error: "late" });
+      expect(Option.isNone(again)).toBe(true);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("moves a finished card to the bottom of Review only while it is in Building", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const review = yield* board.createCard({ projectId: PROJECT, column: "review", title: "R" });
+      const card = yield* board.createCard({
+        projectId: PROJECT,
+        column: "building",
+        title: "B",
+        threadId: THREAD,
+      });
+      const wrongThread = yield* board.moveFinishedToReview({
+        cardId: card.id,
+        threadId: OTHER_THREAD,
+      });
+      expect(Option.isNone(wrongThread)).toBe(true);
+
+      const moved = yield* board.moveFinishedToReview({ cardId: card.id, threadId: THREAD });
+      expect(Option.getOrThrow(moved).column).toBe("review");
+      expect(Option.getOrThrow(moved).position).toBeGreaterThan(review.position);
+
+      const twice = yield* board.moveFinishedToReview({ cardId: card.id, threadId: THREAD });
+      expect(Option.isNone(twice)).toBe(true);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("tells subscribers about every change", () =>
+    Effect.gen(function* () {
+      const board = yield* ProjectBoard.ProjectBoard;
+      const seen = yield* board.subscribeChanges.pipe(
+        Stream.take(3),
+        Stream.runCollect,
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Effect.yieldNow;
+      const card = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "T" });
+      yield* board.startCard({ cardId: card.id });
+      const revisions = Array.from(yield* Fiber.join(seen)).map((change) => change.revision);
+      expect(revisions).toEqual([0, 1, 2]);
     }).pipe(Effect.provide(layer)),
   );
 });
@@ -896,13 +1074,10 @@ describe("ProjectBoard.setArchived and doneAt lifecycle", () => {
         expect(backToBuilding.doneAt).toBeNull();
         expect(backToBuilding.archivedAt).toBeNull();
 
-        // linkStartedThread moves a Done card to Building and clears doneAt/archivedAt
+        // Starting a Done card moves it to Building and clears doneAt/archivedAt
         const archivedDone = yield* board.setArchived({ cardId: createdInDone.id, archived: true });
         expect(archivedDone.archivedAt).not.toBeNull();
-        const linked = yield* board.linkStartedThread({
-          cardId: createdInDone.id,
-          threadId: THREAD,
-        });
+        const linked = yield* board.startCard({ cardId: createdInDone.id });
         expect(linked.column).toBe("building");
         expect(linked.doneAt).toBeNull();
         expect(linked.archivedAt).toBeNull();
@@ -1047,6 +1222,8 @@ describe("ProjectBoard Doing column migration", () => {
         Layer.mock(ProjectStore.ProjectStoreV2)({
           get: (projectId) => Effect.succeedSome({ projectId } as ProjectStore.ProjectRow),
         }),
+        Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+        Layer.mock(ThreadManagement.ThreadManagementService)({}),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getThreadShell: (threadId) =>
             threadId === thread("unreadable")
@@ -1232,8 +1409,8 @@ describe("ProjectBoard card IDs and prefix settings", () => {
         // listProjectSettings includes default prefix for projects without a row yet.
         const allSettings = yield* board.listProjectSettings();
         expect(allSettings.projects).toEqual([
-          { projectId: PROJECT, cardPrefix: "APP", milestones: [] },
-          { projectId: OTHER_PROJECT, cardPrefix: "MCA", milestones: [] },
+          { projectId: PROJECT, cardPrefix: "APP", concurrencyLimit: 3, milestones: [] },
+          { projectId: OTHER_PROJECT, cardPrefix: "MCA", concurrencyLimit: 3, milestones: [] },
         ]);
 
         // Schema rejects invalid prefixes and normalizes lowercase.
@@ -1278,6 +1455,8 @@ describe("ProjectBoard card ref backfill migration", () => {
               ),
             ),
         }),
+        Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+        Layer.mock(ThreadManagement.ThreadManagementService)({}),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getThreadShell: () => Effect.succeed(null),
         }),
@@ -1511,5 +1690,544 @@ describe("ProjectBoard dependencies (blockedBy)", () => {
         );
         expect(aAfterProjectMove?.blockedBy).toEqual([]);
       }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("ProjectBoard queue and concurrency limit", () => {
+  const decodeSetConcurrencyLimit = Schema.decodeUnknownSync(ProjectBoardSetConcurrencyLimitInput);
+
+  it("enforces concurrency limit bounds 1..10 in schema", () => {
+    expect(decodeSetConcurrencyLimit({ projectId: PROJECT, limit: 1 }).limit).toBe(1);
+    expect(decodeSetConcurrencyLimit({ projectId: PROJECT, limit: 10 }).limit).toBe(10);
+    expect(() => decodeSetConcurrencyLimit({ projectId: PROJECT, limit: 0 })).toThrow();
+    expect(() => decodeSetConcurrencyLimit({ projectId: PROJECT, limit: 11 })).toThrow();
+  });
+
+  it.effect(
+    "queues eligible To do cards in order, skips ineligible cards, and supports un-queue",
+    () =>
+      Effect.gen(function* () {
+        const board = yield* ProjectBoard.ProjectBoard;
+        const a = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "A" });
+        const b = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "B" });
+        const inBuilding = yield* board.createCard({
+          projectId: PROJECT,
+          column: "building",
+          title: "Building",
+        });
+        const withThread = yield* board.createCard({
+          projectId: PROJECT,
+          column: "todo",
+          title: "Linked",
+          threadId: THREAD,
+        });
+
+        const firstQueue = yield* board.queueCards({
+          projectId: PROJECT,
+          cardIds: [b.id, inBuilding.id, withThread.id, a.id],
+        });
+        const byId = new Map(firstQueue.cards.map((c) => [c.id, c] as const));
+        expect(byId.get(b.id)?.queueOrder).toBe(1);
+        expect(byId.get(a.id)?.queueOrder).toBe(2);
+        expect(byId.get(inBuilding.id)?.queueOrder).toBeNull();
+        expect(byId.get(withThread.id)?.queueOrder).toBeNull();
+
+        // Re-queuing already queued card b does not change its queueOrder.
+        const secondQueue = yield* board.queueCards({ projectId: PROJECT, cardIds: [b.id] });
+        expect(secondQueue.cards.find((c) => c.id === b.id)?.queueOrder).toBe(1);
+
+        // Un-queuing b clears its queueOrder.
+        const unqueued = yield* board.unqueueCard({ cardId: b.id });
+        expect(unqueued.queueOrder).toBeNull();
+
+        // Moving a out of To do clears its queueOrder.
+        const movedA = yield* board.moveCard({
+          cardId: a.id,
+          column: "done",
+          beforeCardId: null,
+        });
+        expect(movedA.queueOrder).toBeNull();
+
+        // Setting concurrency limit updates project settings.
+        const updatedSettings = yield* board.setConcurrencyLimit({ projectId: PROJECT, limit: 5 });
+        expect(updatedSettings.concurrencyLimit).toBe(5);
+        const allSettings = yield* board.listProjectSettings();
+        expect(allSettings.projects.find((p) => p.projectId === PROJECT)?.concurrencyLimit).toBe(5);
+      }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("ProjectBoard sendBackCard, retryCard, and getCardDiffStats", () => {
+  it.effect("sends feedback once with deterministic ids and moves card to Building", () =>
+    Effect.gen(function* () {
+      const sentCalls: Array<{
+        readonly commandId: string;
+        readonly messageId: string;
+        readonly text: string;
+      }> = [];
+      let shouldFailNext = false;
+
+      const customLayer = ProjectBoard.layer.pipe(
+        Layer.provide(ProjectBoardCards.layer),
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(
+              SecureRandom.SecureRandom,
+              SecureRandom.make((size) => new Uint8Array(size).fill(++randomSeed)),
+            ),
+            Layer.mock(ProjectStore.ProjectStoreV2)({
+              get: (projectId) =>
+                Effect.succeedSome({
+                  projectId,
+                  title: "T3",
+                  workspaceRoot: "/repo",
+                } as ProjectStore.ProjectRow),
+              list: () => Effect.succeed([]),
+            }),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getThreadShell: (threadId) =>
+                Effect.succeed({
+                  id: threadId,
+                  projectId: PROJECT,
+                  status: "interrupted",
+                  worktreePath: "/wt/card",
+                } as OrchestrationV2ThreadShell),
+              getThreadSnapshot: (_threadId) =>
+                Effect.succeed({
+                  schemaVersion: 1,
+                  snapshotSequence: 1,
+                  projection: {
+                    runs: [{ id: RunId.make("run-failed-1") }],
+                    messages: [
+                      { role: "user", text: "Initial task" },
+                      { role: "assistant", text: "Tried" },
+                      { role: "user", text: "Please fix lint" },
+                    ],
+                  } as unknown as OrchestrationV2ThreadProjection,
+                }),
+            }),
+            Layer.mock(GitVcsDriver.GitVcsDriver)({
+              getReviewDiffPreview: () =>
+                Effect.succeed({
+                  cwd: "/wt/card",
+                  generatedAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+                  sources: [
+                    {
+                      id: "branch-range",
+                      kind: "branch-range",
+                      title: "Changes",
+                      baseRef: "main",
+                      headRef: "t3-1",
+                      diff: "",
+                      diffHash: "h1",
+                      truncated: false,
+                      files: [
+                        { path: "a.ts", previousPath: null, additions: 10, deletions: 2 },
+                        { path: "b.ts", previousPath: null, additions: 5, deletions: 0 },
+                      ],
+                    },
+                    {
+                      id: "working-tree",
+                      kind: "working-tree",
+                      title: "Uncommitted",
+                      baseRef: "HEAD",
+                      headRef: null,
+                      diff: "",
+                      diffHash: "h2",
+                      truncated: false,
+                      files: [
+                        // Same path a.ts touched again; counted once in filesChanged.
+                        { path: "a.ts", previousPath: null, additions: 3, deletions: 1 },
+                        { path: "c.ts", previousPath: null, additions: 2, deletions: 0 },
+                      ],
+                    },
+                  ],
+                }),
+            }),
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              sendToThread: (input) =>
+                Effect.suspend(() => {
+                  sentCalls.push({
+                    commandId: input.commandId,
+                    messageId: input.messageId,
+                    text: input.text,
+                  });
+                  if (shouldFailNext) {
+                    shouldFailNext = false;
+                    return Effect.fail(new Error("transient") as never);
+                  }
+                  return Effect.succeed({} as never);
+                }),
+            }),
+          ),
+        ),
+        Layer.provide(SqlitePersistence.layerMemory),
+      );
+
+      yield* Effect.gen(function* () {
+        const board = yield* ProjectBoard.ProjectBoard;
+        const created = yield* board.createCard({
+          projectId: PROJECT,
+          column: "todo",
+          title: "Feature",
+        });
+        const started = yield* board.startCard({ cardId: created.id });
+        yield* board.recordLaunchBranch({
+          cardId: created.id,
+          threadId: started.threadId!,
+          branch: "t3-1",
+          baseBranch: "main",
+        });
+        yield* board.finishLaunch({
+          cardId: created.id,
+          threadId: started.threadId!,
+          error: null,
+        });
+        yield* board.moveCard({ cardId: created.id, column: "review", beforeCardId: null });
+
+        // Diff stats reads branch-range only so working-tree changes are not double-counted.
+        const stats = yield* board.getCardDiffStats({ cardId: created.id });
+        expect(stats).toEqual({ filesChanged: 2, additions: 15, deletions: 2 });
+
+        // First sendBack fails transiently; retry reuses exact same commandId & messageId.
+        shouldFailNext = true;
+        const failed = yield* board
+          .sendBackCard({ cardId: created.id, message: "Add unit tests" })
+          .pipe(Effect.flip);
+        expect(failed._tag).toBe("ProjectBoardActionError");
+
+        const sent = yield* board.sendBackCard({
+          cardId: created.id,
+          message: "Add unit tests",
+        });
+        expect(sent.column).toBe("building");
+        expect(sent.reviewedAt).not.toBeNull();
+        expect(sent.buildingSince).not.toBeNull();
+        expect(sentCalls).toHaveLength(2);
+        expect(sentCalls[0]!.commandId).toBe(sentCalls[1]!.commandId);
+        expect(sentCalls[0]!.messageId).toBe(sentCalls[1]!.messageId);
+        expect(sentCalls[1]!.text).toBe("Add unit tests");
+
+        // Retry on a failed thread resends the last user message with deterministic ids.
+        const retried1 = yield* board.retryCard({ cardId: created.id });
+        const retried2 = yield* board.retryCard({ cardId: created.id });
+        expect(retried1.id).toBe(created.id);
+        expect(retried2.id).toBe(created.id);
+        expect(sentCalls[2]!.text).toBe("Please fix lint");
+        expect(sentCalls[2]!.commandId).toBe(sentCalls[3]!.commandId);
+        expect(sentCalls[2]!.messageId).toBe(sentCalls[3]!.messageId);
+      }).pipe(Effect.provide(customLayer));
+    }),
+  );
+});
+
+describe("ProjectBoard.mergeCard and removeCardWorktree (real git repos)", () => {
+  const runGit = (cwd: string, args: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const result = yield* git.execute({
+        operation: "ProjectBoard.test.git",
+        cwd,
+        args,
+        env: {
+          GIT_AUTHOR_NAME: "Test",
+          GIT_AUTHOR_EMAIL: "test@example.com",
+          GIT_COMMITTER_NAME: "Test",
+          GIT_COMMITTER_EMAIL: "test@example.com",
+        },
+      });
+      return result.stdout.trim();
+    });
+
+  const makeGitFixture = Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const tmpDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-board-merge-" });
+    const rootDir = path.join(tmpDir, "repo");
+    const worktreeDir = path.join(tmpDir, "wt");
+    yield* fileSystem.makeDirectory(rootDir, { recursive: true });
+
+    const gitDriverLayer = GitVcsDriver.layer.pipe(
+      Layer.provide(ServerConfig.layerTest(rootDir, { prefix: "t3-board-merge-cfg-" })),
+      Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    );
+
+    let currentWorktreePath: string | null = worktreeDir;
+    const dispatchedCommands: Array<{
+      readonly type: string;
+      readonly threadId?: string;
+      readonly worktreePath?: string | null;
+    }> = [];
+
+    const gitLayer = Layer.mergeAll(
+      gitDriverLayer,
+      NodeServices.layer,
+      ProjectBoard.layer.pipe(
+        Layer.provide(ProjectBoardCards.layer),
+        Layer.provide(gitDriverLayer),
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(
+              SecureRandom.SecureRandom,
+              SecureRandom.make((size) => new Uint8Array(size).fill(++randomSeed)),
+            ),
+            Layer.mock(ProjectStore.ProjectStoreV2)({
+              get: (projectId) =>
+                Effect.succeedSome({
+                  projectId,
+                  title: "T3",
+                  workspaceRoot: rootDir,
+                } as ProjectStore.ProjectRow),
+              list: () => Effect.succeed([]),
+            }),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getThreadShell: (threadId) =>
+                Effect.succeed({
+                  id: threadId,
+                  projectId: PROJECT,
+                  worktreePath: currentWorktreePath,
+                } as OrchestrationV2ThreadShell),
+            }),
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              dispatch: (command) =>
+                Effect.sync(() => {
+                  dispatchedCommands.push(
+                    command as {
+                      readonly type: string;
+                      readonly threadId?: string;
+                      readonly worktreePath?: string | null;
+                    },
+                  );
+                  if (command.type === "thread.metadata.update" && command.worktreePath === null) {
+                    currentWorktreePath = null;
+                  }
+                  return {} as never;
+                }),
+            }),
+          ),
+        ),
+        Layer.provide(SqlitePersistence.layerMemory),
+      ),
+    );
+
+    yield* Effect.gen(function* () {
+      yield* runGit(rootDir, ["init", "-b", "main"]);
+      yield* runGit(rootDir, ["config", "user.name", "Test"]);
+      yield* runGit(rootDir, ["config", "user.email", "test@example.com"]);
+      yield* fileSystem.writeFileString(path.join(rootDir, "file.txt"), "base\n");
+      yield* runGit(rootDir, ["add", "-A"]);
+      yield* runGit(rootDir, ["commit", "-m", "initial"]);
+      yield* runGit(rootDir, ["worktree", "add", "-b", "t3-1", worktreeDir, "main"]);
+    }).pipe(Effect.provide(gitDriverLayer));
+
+    return { rootDir, worktreeDir, gitLayer, dispatchedCommands };
+  }).pipe(Effect.provide(NodeServices.layer));
+
+  const seedReviewCard = Effect.gen(function* () {
+    const board = yield* ProjectBoard.ProjectBoard;
+    const created = yield* board.createCard({
+      projectId: PROJECT,
+      column: "todo",
+      title: "Ship feature",
+    });
+    const started = yield* board.startCard({ cardId: created.id });
+    yield* board.recordLaunchBranch({
+      cardId: created.id,
+      threadId: started.threadId!,
+      branch: "t3-1",
+      baseBranch: "main",
+    });
+    yield* board.finishLaunch({
+      cardId: created.id,
+      threadId: started.threadId!,
+      error: null,
+    });
+    return yield* board.moveCard({ cardId: created.id, column: "review", beforeCardId: null });
+  });
+
+  it.live(
+    "cleanly merges a branch into baseBranch, stamps reviewedAt, moves card to Done, and removes worktree idempotently",
+    () =>
+      Effect.gen(function* () {
+        const { rootDir, worktreeDir, gitLayer, dispatchedCommands } = yield* makeGitFixture;
+        yield* Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          yield* fileSystem.writeFileString(path.join(worktreeDir, "feature.txt"), "hello\n");
+          yield* runGit(worktreeDir, ["add", "-A"]);
+          yield* runGit(worktreeDir, ["commit", "-m", "add feature"]);
+
+          const board = yield* ProjectBoard.ProjectBoard;
+          const card = yield* seedReviewCard;
+          const result = yield* board.mergeCard({ cardId: card.id });
+          expect(result).toEqual({ status: "merged" });
+
+          const updated = (yield* board.listCards({ projectId: PROJECT })).cards.find(
+            (c) => c.id === card.id,
+          );
+          expect(updated?.column).toBe("done");
+          expect(updated?.reviewedAt).not.toBeNull();
+          expect(updated?.mergeConflictAt).toBeNull();
+          expect(yield* fileSystem.readFileString(path.join(rootDir, "feature.txt"))).toBe(
+            "hello\n",
+          );
+
+          // Remove worktree clears thread worktreePath, keeps branch t3-1, and is idempotent.
+          yield* board.removeCardWorktree({ cardId: card.id });
+          expect(yield* fileSystem.exists(worktreeDir)).toBe(false);
+          expect(yield* runGit(rootDir, ["branch", "--list", "t3-1"])).toContain("t3-1");
+          expect(dispatchedCommands).toEqual([
+            expect.objectContaining({
+              type: "thread.metadata.update",
+              threadId: card.threadId,
+              worktreePath: null,
+            }),
+          ]);
+
+          // Second call is a no-op rather than an error.
+          yield* board.removeCardWorktree({ cardId: card.id });
+          expect(dispatchedCommands).toHaveLength(1);
+        }).pipe(Effect.provide(gitLayer));
+      }).pipe(Effect.scoped),
+  );
+
+  it.live("computes diff stats once per file for committed, uncommitted, and mixed changes", () =>
+    Effect.gen(function* () {
+      // Case 1: uncommitted only (must not double-count lines).
+      {
+        const { worktreeDir, gitLayer } = yield* makeGitFixture;
+        yield* Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          yield* fileSystem.writeFileString(
+            path.join(worktreeDir, "file.txt"),
+            "base\nline1\nline2\nline3\nline4\n",
+          );
+          const board = yield* ProjectBoard.ProjectBoard;
+          const card = yield* seedReviewCard;
+          expect(yield* board.getCardDiffStats({ cardId: card.id })).toEqual({
+            filesChanged: 1,
+            additions: 4,
+            deletions: 0,
+          });
+        }).pipe(Effect.provide(gitLayer));
+      }
+
+      // Case 2: committed only.
+      {
+        const { worktreeDir, gitLayer } = yield* makeGitFixture;
+        yield* Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          yield* fileSystem.writeFileString(
+            path.join(worktreeDir, "file.txt"),
+            "base\nc1\nc2\nc3\n",
+          );
+          yield* runGit(worktreeDir, ["add", "-A"]);
+          yield* runGit(worktreeDir, ["commit", "-m", "committed lines"]);
+          const board = yield* ProjectBoard.ProjectBoard;
+          const card = yield* seedReviewCard;
+          expect(yield* board.getCardDiffStats({ cardId: card.id })).toEqual({
+            filesChanged: 1,
+            additions: 3,
+            deletions: 0,
+          });
+        }).pipe(Effect.provide(gitLayer));
+      }
+
+      // Case 3: committed and uncommitted edits on the same file, plus an untracked file.
+      {
+        const { worktreeDir, gitLayer } = yield* makeGitFixture;
+        yield* Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          yield* fileSystem.writeFileString(path.join(worktreeDir, "file.txt"), "base\nc1\nc2\n");
+          yield* runGit(worktreeDir, ["add", "-A"]);
+          yield* runGit(worktreeDir, ["commit", "-m", "committed part"]);
+          yield* fileSystem.writeFileString(
+            path.join(worktreeDir, "file.txt"),
+            "base\nc1\nc2\nu1\nu2\nu3\n",
+          );
+          yield* fileSystem.writeFileString(path.join(worktreeDir, "untracked.txt"), "x\ny\n");
+          const board = yield* ProjectBoard.ProjectBoard;
+          const card = yield* seedReviewCard;
+          expect(yield* board.getCardDiffStats({ cardId: card.id })).toEqual({
+            filesChanged: 2,
+            additions: 7,
+            deletions: 0,
+          });
+        }).pipe(Effect.provide(gitLayer));
+      }
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("auto-commits dirty worktree changes before merging", () =>
+    Effect.gen(function* () {
+      const { rootDir, worktreeDir, gitLayer } = yield* makeGitFixture;
+      yield* Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* fileSystem.writeFileString(path.join(worktreeDir, "dirty.txt"), "uncommitted\n");
+
+        const board = yield* ProjectBoard.ProjectBoard;
+        const card = yield* seedReviewCard;
+        const result = yield* board.mergeCard({ cardId: card.id });
+        expect(result).toEqual({ status: "merged" });
+        expect(yield* fileSystem.readFileString(path.join(rootDir, "dirty.txt"))).toBe(
+          "uncommitted\n",
+        );
+      }).pipe(Effect.provide(gitLayer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "aborts on conflict, leaves root clean, sets mergeConflictAt, and keeps card in Review",
+    () =>
+      Effect.gen(function* () {
+        const { rootDir, worktreeDir, gitLayer } = yield* makeGitFixture;
+        yield* Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          yield* fileSystem.writeFileString(path.join(rootDir, "file.txt"), "main change\n");
+          yield* runGit(rootDir, ["add", "-A"]);
+          yield* runGit(rootDir, ["commit", "-m", "main edit"]);
+
+          yield* fileSystem.writeFileString(path.join(worktreeDir, "file.txt"), "branch change\n");
+          yield* runGit(worktreeDir, ["add", "-A"]);
+          yield* runGit(worktreeDir, ["commit", "-m", "branch edit"]);
+
+          const board = yield* ProjectBoard.ProjectBoard;
+          const card = yield* seedReviewCard;
+          const result = yield* board.mergeCard({ cardId: card.id });
+          expect(result).toEqual({ status: "conflict" });
+
+          expect(yield* runGit(rootDir, ["status", "--porcelain"])).toBe("");
+          const updated = (yield* board.listCards({ projectId: PROJECT })).cards.find(
+            (c) => c.id === card.id,
+          );
+          expect(updated?.column).toBe("review");
+          expect(updated?.mergeConflictAt).not.toBeNull();
+        }).pipe(Effect.provide(gitLayer));
+      }).pipe(Effect.scoped),
+  );
+
+  it.live("refuses to merge when project root is on the wrong branch", () =>
+    Effect.gen(function* () {
+      const { rootDir, worktreeDir, gitLayer } = yield* makeGitFixture;
+      yield* Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* fileSystem.writeFileString(path.join(worktreeDir, "feature.txt"), "hello\n");
+        yield* runGit(worktreeDir, ["add", "-A"]);
+        yield* runGit(worktreeDir, ["commit", "-m", "add feature"]);
+        yield* runGit(rootDir, ["checkout", "-b", "other-branch"]);
+
+        const board = yield* ProjectBoard.ProjectBoard;
+        const card = yield* seedReviewCard;
+        const err = yield* board.mergeCard({ cardId: card.id }).pipe(Effect.flip);
+        expect(err._tag).toBe("ProjectBoardMergeError");
+        expect(err.message).toContain("main");
+      }).pipe(Effect.provide(gitLayer));
+    }).pipe(Effect.scoped),
   );
 });

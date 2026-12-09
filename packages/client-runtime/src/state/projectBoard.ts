@@ -2,6 +2,7 @@ import {
   applyProjectBoardChecklistEdit,
   formatProjectBoardCardRef,
   isProjectBoardCardReadyToReview,
+  projectBoardCardThreadPrompt,
   openProjectBoardBlockers,
   PROJECT_BOARD_AUTO_ARCHIVE_DAYS,
   PROJECT_BOARD_CARD_MAX_CHECKLIST_ITEMS,
@@ -19,15 +20,22 @@ import {
   type ProjectBoardDeleteCardInput,
   type ProjectBoardDeleteMilestoneInput,
   type ProjectBoardEditChecklistInput,
-  type ProjectBoardLinkStartedThreadInput,
+  type ProjectBoardMergeCardInput,
   type ProjectBoardMilestone,
   type ProjectBoardMilestoneId,
   type ProjectBoardMoveCardInput,
   type ProjectBoardMoveCardToProjectInput,
   type ProjectBoardMoveMilestoneInput,
   type ProjectBoardPriority,
+  type ProjectBoardQueueCardsInput,
+  type ProjectBoardRemoveCardWorktreeInput,
   type ProjectBoardRenameMilestoneInput,
+  type ProjectBoardRetryCardInput,
+  type ProjectBoardSendBackCardInput,
   type ProjectBoardSetArchivedInput,
+  type ProjectBoardSetConcurrencyLimitInput,
+  type ProjectBoardStartCardInput,
+  type ProjectBoardUnqueueCardInput,
   type ProjectBoardUpdateCardInput,
   type ProjectId,
   type ThreadId,
@@ -35,17 +43,19 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import { Atom } from "effect/reactivity";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { requestGuarded } from "../rpc/client.ts";
 
-export { isProjectBoardCardReadyToReview };
+export { isProjectBoardCardReadyToReview, projectBoardCardThreadPrompt };
 
 type WithProjectId<T> = T & { readonly projectId: ProjectId };
 
@@ -91,8 +101,15 @@ export function placeProjectBoardCard(
     withMilestone.column === move.column
       ? withMilestone
       : move.column === "done"
-        ? { ...withMilestone, column: move.column }
-        : { ...withMilestone, column: move.column, doneAt: null, archivedAt: null };
+        ? { ...withMilestone, column: move.column, mergeConflictAt: null, queueOrder: null }
+        : {
+            ...withMilestone,
+            column: move.column,
+            doneAt: null,
+            archivedAt: null,
+            mergeConflictAt: move.column === "review" ? withMilestone.mergeConflictAt : null,
+            queueOrder: move.column === "todo" ? withMilestone.queueOrder : null,
+          };
   return [...rest.slice(0, index), placed, ...rest.slice(index)];
 }
 
@@ -154,6 +171,8 @@ export function applyProjectBoardProjectMoves(
       threadId: null,
       milestoneId: null,
       blockedBy: [],
+      mergeConflictAt: null,
+      queueOrder: null,
     };
     if (boardProjectId === null) {
       shown = shown.some((candidate) => candidate.id === moved.id)
@@ -191,13 +210,10 @@ function settledProjectMoves(
   return remaining.length === moves.length ? moves : remaining;
 }
 
-/** The first message of a thread started from a card: its prompt, else its title and notes. */
-export function projectBoardCardThreadPrompt(
-  card: Pick<ProjectBoardCard, "title" | "notes" | "prompt">,
-): string {
-  if (card.prompt?.trim()) return card.prompt;
-  return card.notes?.trim() ? `${card.title}\n\n${card.notes}` : card.title;
-}
+/** Carries the card as the user saw it, so a start can show the card in Building at once. */
+export type ProjectBoardStartCardCommandInput = WithProjectId<ProjectBoardStartCardInput> & {
+  readonly card: Pick<ProjectBoardCard, "column" | "threadId">;
+};
 
 /** A checklist change the board shows before the server's card list reflects it. */
 export interface PendingProjectBoardChecklistEdit {
@@ -646,9 +662,21 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
   const pendingArchiveEdits = Atom.family((_environmentId: EnvironmentId) =>
     Atom.make<ReadonlyArray<PendingProjectBoardArchiveEdit>>([]).pipe(Atom.keepAlive),
   );
+  // The server says when any board changed, including its own moves, so open boards refetch.
+  const changes = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:project-board:changes",
+    tag: WS_METHODS.projectBoardSubscribeChanges,
+  });
+  const changeRevision = Atom.family((environmentId: EnvironmentId) => {
+    const live = changes({ environmentId, input: {} });
+    return Atom.make((get) => Option.getOrUndefined(AsyncResult.value(get(live)))?.revision);
+  });
+  const refreshOnChange = ({ environmentId }: { readonly environmentId: EnvironmentId }) =>
+    changeRevision(environmentId);
   const cards = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:project-board:cards",
     tag: WS_METHODS.projectBoardListCards,
+    refreshTrigger: refreshOnChange,
     onAnswer: (target, value, registry) =>
       Effect.sync(() => {
         registry.update(pendingMoves(target.environmentId), (moves) =>
@@ -668,6 +696,7 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
   const allCards = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:project-board:all-cards",
     tag: WS_METHODS.projectBoardListAllCards,
+    refreshTrigger: refreshOnChange,
     onAnswer: (target, value, registry) =>
       Effect.sync(() => {
         registry.update(pendingMoves(target.environmentId), (moves) =>
@@ -687,10 +716,17 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
   const openCardCounts = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:project-board:open-card-counts",
     tag: WS_METHODS.projectBoardOpenCardCounts,
+    refreshTrigger: refreshOnChange,
   });
   const projectSettings = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:project-board:project-settings",
     tag: WS_METHODS.projectBoardListProjectSettings,
+    refreshTrigger: refreshOnChange,
+  });
+  const cardDiffStats = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:project-board:card-diff-stats",
+    tag: WS_METHODS.projectBoardGetCardDiffStats,
+    refreshTrigger: refreshOnChange,
   });
   const refresh = (
     environmentId: Parameters<typeof cards>[0]["environmentId"],
@@ -799,20 +835,23 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
       );
     });
 
-  const linkStartedThread = createEnvironmentRpcCommand(runtime, {
-    label: "environment-data:project-board:link-started-thread",
-    tag: WS_METHODS.projectBoardLinkStartedThread,
+  const startCard = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:project-board:start-card",
+    tag: WS_METHODS.projectBoardStartCard,
     scheduler: commandScheduler,
     concurrency: serialPerProject,
     execute: ({
       projectId: _projectId,
+      card: _card,
       ...payload
-    }: WithProjectId<ProjectBoardLinkStartedThreadInput>) =>
-      requestGuarded(WS_METHODS.projectBoardLinkStartedThread, payload),
+    }: ProjectBoardStartCardCommandInput) =>
+      requestGuarded(WS_METHODS.projectBoardStartCard, payload),
   });
-  // Shows the card at the bottom of Building at once and rolls it back if the link is rejected.
-  const runLinkStartedThreadOptimistically: typeof linkStartedThread.run = (registry, target) =>
+  // A card without an agent shows at the bottom of Building at once; the server starts it there.
+  const runStartCardOptimistically: typeof startCard.run = (registry, target) =>
     Effect.suspend(() => {
+      const { card } = target.input;
+      const moves = card.threadId === null && card.column !== "building";
       const atom = pendingMoves(target.environmentId);
       const move: PendingProjectBoardMove = {
         cardId: target.input.cardId,
@@ -820,17 +859,19 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
         column: "building",
         beforeCardId: null,
       };
-      registry.update(atom, (moves) => [...moves, move]);
-      return linkStartedThread.run(registry, target).pipe(
+      if (moves) registry.update(atom, (current) => [...current, move]);
+      return startCard.run(registry, target).pipe(
         Effect.onExit((exit) =>
           Effect.sync(() => {
-            registry.update(atom, (moves) =>
-              Exit.isSuccess(exit)
-                ? moves.map((item) =>
-                    item === move ? { ...move, confirmedAt: exit.value.updatedAt } : item,
-                  )
-                : moves.filter((item) => item !== move),
-            );
+            if (moves) {
+              registry.update(atom, (current) =>
+                Exit.isSuccess(exit)
+                  ? current.map((item) =>
+                      item === move ? { ...move, confirmedAt: exit.value.updatedAt } : item,
+                    )
+                  : current.filter((item) => item !== move),
+              );
+            }
             registry.refresh(refresh(target.environmentId, target.input.projectId));
             registry.refresh(refreshAll(target.environmentId));
             registry.refresh(refreshOpenCounts(target.environmentId));
@@ -912,11 +953,51 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
       );
     });
 
+  const sendBackCard = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:project-board:send-back-card",
+    tag: WS_METHODS.projectBoardSendBackCard,
+    scheduler: commandScheduler,
+    concurrency: serialPerProject,
+    execute: ({
+      projectId: _projectId,
+      ...payload
+    }: WithProjectId<ProjectBoardSendBackCardInput>) =>
+      requestGuarded(WS_METHODS.projectBoardSendBackCard, payload),
+  });
+  const runSendBackCardOptimistically: typeof sendBackCard.run = (registry, target) =>
+    Effect.suspend(() => {
+      const atom = pendingMoves(target.environmentId);
+      const move: PendingProjectBoardMove = {
+        cardId: target.input.cardId,
+        projectId: target.input.projectId,
+        column: "building",
+        beforeCardId: null,
+      };
+      registry.update(atom, (current) => [...current, move]);
+      return sendBackCard.run(registry, target).pipe(
+        Effect.onExit((exit) =>
+          Effect.sync(() => {
+            registry.update(atom, (current) =>
+              Exit.isSuccess(exit)
+                ? current.map((item) =>
+                    item === move ? { ...move, confirmedAt: exit.value.updatedAt } : item,
+                  )
+                : current.filter((item) => item !== move),
+            );
+            registry.refresh(refresh(target.environmentId, target.input.projectId));
+            registry.refresh(refreshAll(target.environmentId));
+            registry.refresh(refreshOpenCounts(target.environmentId));
+          }),
+        ),
+      );
+    });
+
   return {
     cards,
     allCards,
     openCardCounts,
     projectSettings,
+    cardDiffStats,
     createCard: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:project-board:create-card",
       tag: WS_METHODS.projectBoardCreateCard,
@@ -949,7 +1030,107 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
     moveCard: { ...moveCard, run: runMoveOptimistically },
     pendingProjectMoves,
     moveCardToProject: { ...moveCardToProject, run: runMoveToProjectOptimistically },
-    linkStartedThread: { ...linkStartedThread, run: runLinkStartedThreadOptimistically },
+    startCard: { ...startCard, run: runStartCardOptimistically },
+    mergeCard: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:project-board:merge-card",
+      tag: WS_METHODS.projectBoardMergeCard,
+      scheduler: commandScheduler,
+      concurrency: serialPerProject,
+      execute: ({ projectId: _projectId, ...payload }: WithProjectId<ProjectBoardMergeCardInput>) =>
+        requestGuarded(WS_METHODS.projectBoardMergeCard, payload),
+      onSettled: (target, registry) =>
+        Effect.sync(() => {
+          registry.refresh(refresh(target.environmentId, target.input.projectId));
+          registry.refresh(refreshAll(target.environmentId));
+          registry.refresh(refreshOpenCounts(target.environmentId));
+          registry.refresh(
+            cardDiffStats({
+              environmentId: target.environmentId,
+              input: { cardId: target.input.cardId },
+            }),
+          );
+        }),
+    }),
+    removeCardWorktree: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:project-board:remove-card-worktree",
+      tag: WS_METHODS.projectBoardRemoveCardWorktree,
+      scheduler: commandScheduler,
+      concurrency: serialPerProject,
+      execute: ({
+        projectId: _projectId,
+        ...payload
+      }: WithProjectId<ProjectBoardRemoveCardWorktreeInput>) =>
+        requestGuarded(WS_METHODS.projectBoardRemoveCardWorktree, payload),
+      onSettled: (target, registry) =>
+        Effect.sync(() => {
+          registry.refresh(refresh(target.environmentId, target.input.projectId));
+          registry.refresh(refreshAll(target.environmentId));
+          registry.refresh(
+            cardDiffStats({
+              environmentId: target.environmentId,
+              input: { cardId: target.input.cardId },
+            }),
+          );
+        }),
+    }),
+    sendBackCard: { ...sendBackCard, run: runSendBackCardOptimistically },
+    retryCard: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:project-board:retry-card",
+      tag: WS_METHODS.projectBoardRetryCard,
+      scheduler: commandScheduler,
+      concurrency: serialPerProject,
+      execute: ({ projectId: _projectId, ...payload }: WithProjectId<ProjectBoardRetryCardInput>) =>
+        requestGuarded(WS_METHODS.projectBoardRetryCard, payload),
+      onSettled: (target, registry) =>
+        Effect.sync(() => {
+          registry.refresh(refresh(target.environmentId, target.input.projectId));
+          registry.refresh(refreshAll(target.environmentId));
+          registry.refresh(refreshOpenCounts(target.environmentId));
+        }),
+    }),
+    queueCards: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:project-board:queue-cards",
+      tag: WS_METHODS.projectBoardQueueCards,
+      scheduler: commandScheduler,
+      concurrency: serialPerProject,
+      execute: (payload: ProjectBoardQueueCardsInput) =>
+        requestGuarded(WS_METHODS.projectBoardQueueCards, payload),
+      onSettled: (target, registry) =>
+        Effect.sync(() => {
+          registry.refresh(refresh(target.environmentId, target.input.projectId));
+          registry.refresh(refreshAll(target.environmentId));
+          registry.refresh(refreshOpenCounts(target.environmentId));
+        }),
+    }),
+    unqueueCard: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:project-board:unqueue-card",
+      tag: WS_METHODS.projectBoardUnqueueCard,
+      scheduler: commandScheduler,
+      concurrency: serialPerProject,
+      execute: ({
+        projectId: _projectId,
+        ...payload
+      }: WithProjectId<ProjectBoardUnqueueCardInput>) =>
+        requestGuarded(WS_METHODS.projectBoardUnqueueCard, payload),
+      onSettled: (target, registry) =>
+        Effect.sync(() => {
+          registry.refresh(refresh(target.environmentId, target.input.projectId));
+          registry.refresh(refreshAll(target.environmentId));
+          registry.refresh(refreshOpenCounts(target.environmentId));
+        }),
+    }),
+    setConcurrencyLimit: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:project-board:set-concurrency-limit",
+      tag: WS_METHODS.projectBoardSetConcurrencyLimit,
+      scheduler: commandScheduler,
+      concurrency: serialPerProject,
+      execute: (payload: ProjectBoardSetConcurrencyLimitInput) =>
+        requestGuarded(WS_METHODS.projectBoardSetConcurrencyLimit, payload),
+      onSettled: (target, registry) =>
+        Effect.sync(() => {
+          registry.refresh(refreshProjectSettings(target.environmentId));
+        }),
+    }),
     pendingChecklistEdits,
     editChecklist: { ...editChecklist, run: runEditChecklistOptimistically },
     pendingArchiveEdits,

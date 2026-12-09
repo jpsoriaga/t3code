@@ -252,13 +252,25 @@ import {
   ProjectBoardSetCardPrefixInput,
   ProjectBoardError,
   ProjectBoardListAllCardsInput,
-  ProjectBoardLinkStartedThreadInput,
   ProjectBoardListCardsInput,
   ProjectBoardMoveCardInput,
   ProjectBoardMoveCardToProjectInput,
   ProjectBoardOpenCardCounts,
   ProjectBoardOpenCardCountsInput,
   ProjectBoardUpdateCardInput,
+  ProjectBoardStartCardInput,
+  ProjectBoardGetCardDiffStatsInput,
+  ProjectBoardCardDiffStats,
+  ProjectBoardMergeCardInput,
+  ProjectBoardMergeCardResult,
+  ProjectBoardRemoveCardWorktreeInput,
+  ProjectBoardSendBackCardInput,
+  ProjectBoardRetryCardInput,
+  ProjectBoardQueueCardsInput,
+  ProjectBoardUnqueueCardInput,
+  ProjectBoardSetConcurrencyLimitInput,
+  ProjectBoardSubscribeChangesInput,
+  ProjectBoardChanged,
 } from "./projectBoard.ts";
 import {
   GuestShareCreateError,
@@ -773,7 +785,6 @@ export const WS_METHODS = {
   projectBoardUpdateCard: "projectBoard.updateCard",
   projectBoardMoveCard: "projectBoard.moveCard",
   projectBoardMoveCardToProject: "projectBoard.moveCardToProject",
-  projectBoardLinkStartedThread: "projectBoard.linkStartedThread",
   projectBoardDeleteCard: "projectBoard.deleteCard",
   projectBoardEditChecklist: "projectBoard.editChecklist",
   projectBoardSetArchived: "projectBoard.setArchived",
@@ -783,6 +794,16 @@ export const WS_METHODS = {
   projectBoardRenameMilestone: "projectBoard.renameMilestone",
   projectBoardMoveMilestone: "projectBoard.moveMilestone",
   projectBoardDeleteMilestone: "projectBoard.deleteMilestone",
+  projectBoardStartCard: "projectBoard.startCard",
+  projectBoardGetCardDiffStats: "projectBoard.getCardDiffStats",
+  projectBoardMergeCard: "projectBoard.mergeCard",
+  projectBoardRemoveCardWorktree: "projectBoard.removeCardWorktree",
+  projectBoardSendBackCard: "projectBoard.sendBackCard",
+  projectBoardRetryCard: "projectBoard.retryCard",
+  projectBoardQueueCards: "projectBoard.queueCards",
+  projectBoardUnqueueCard: "projectBoard.unqueueCard",
+  projectBoardSetConcurrencyLimit: "projectBoard.setConcurrencyLimit",
+  projectBoardSubscribeChanges: "projectBoard.subscribeChanges",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
@@ -1721,12 +1742,6 @@ const WsProjectBoardMoveCardToProjectRpc = Rpc.make(WS_METHODS.projectBoardMoveC
   error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
 });
 
-const WsProjectBoardLinkStartedThreadRpc = Rpc.make(WS_METHODS.projectBoardLinkStartedThread, {
-  payload: ProjectBoardLinkStartedThreadInput,
-  success: ProjectBoardCard,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
 const WsProjectBoardDeleteCardRpc = Rpc.make(WS_METHODS.projectBoardDeleteCard, {
   payload: ProjectBoardDeleteCardInput,
   success: Schema.Void,
@@ -1773,6 +1788,67 @@ const WsProjectBoardMoveMilestoneRpc = Rpc.make(WS_METHODS.projectBoardMoveMiles
   payload: ProjectBoardMoveMilestoneInput,
   success: ProjectBoardMilestone,
   error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardStartCardRpc = Rpc.make(WS_METHODS.projectBoardStartCard, {
+  payload: ProjectBoardStartCardInput,
+  success: ProjectBoardCard,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardGetCardDiffStatsRpc = Rpc.make(WS_METHODS.projectBoardGetCardDiffStats, {
+  payload: ProjectBoardGetCardDiffStatsInput,
+  success: Schema.NullOr(ProjectBoardCardDiffStats),
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardMergeCardRpc = Rpc.make(WS_METHODS.projectBoardMergeCard, {
+  payload: ProjectBoardMergeCardInput,
+  success: ProjectBoardMergeCardResult,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardRemoveCardWorktreeRpc = Rpc.make(WS_METHODS.projectBoardRemoveCardWorktree, {
+  payload: ProjectBoardRemoveCardWorktreeInput,
+  success: Schema.Void,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardSendBackCardRpc = Rpc.make(WS_METHODS.projectBoardSendBackCard, {
+  payload: ProjectBoardSendBackCardInput,
+  success: ProjectBoardCard,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardRetryCardRpc = Rpc.make(WS_METHODS.projectBoardRetryCard, {
+  payload: ProjectBoardRetryCardInput,
+  success: ProjectBoardCard,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardQueueCardsRpc = Rpc.make(WS_METHODS.projectBoardQueueCards, {
+  payload: ProjectBoardQueueCardsInput,
+  success: ProjectBoardCardList,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardUnqueueCardRpc = Rpc.make(WS_METHODS.projectBoardUnqueueCard, {
+  payload: ProjectBoardUnqueueCardInput,
+  success: ProjectBoardCard,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardSetConcurrencyLimitRpc = Rpc.make(WS_METHODS.projectBoardSetConcurrencyLimit, {
+  payload: ProjectBoardSetConcurrencyLimitInput,
+  success: ProjectBoardProjectSettings,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardSubscribeChangesRpc = Rpc.make(WS_METHODS.projectBoardSubscribeChanges, {
+  payload: ProjectBoardSubscribeChangesInput,
+  success: ProjectBoardChanged,
+  error: EnvironmentAuthorizationError,
+  stream: true,
 });
 
 const WsProjectBoardDeleteMilestoneRpc = Rpc.make(WS_METHODS.projectBoardDeleteMilestone, {
@@ -2772,7 +2848,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectBoardUpdateCardRpc,
   WsProjectBoardMoveCardRpc,
   WsProjectBoardMoveCardToProjectRpc,
-  WsProjectBoardLinkStartedThreadRpc,
   WsProjectBoardDeleteCardRpc,
   WsProjectBoardEditChecklistRpc,
   WsProjectBoardSetArchivedRpc,
@@ -2782,6 +2857,16 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectBoardRenameMilestoneRpc,
   WsProjectBoardMoveMilestoneRpc,
   WsProjectBoardDeleteMilestoneRpc,
+  WsProjectBoardStartCardRpc,
+  WsProjectBoardGetCardDiffStatsRpc,
+  WsProjectBoardMergeCardRpc,
+  WsProjectBoardRemoveCardWorktreeRpc,
+  WsProjectBoardSendBackCardRpc,
+  WsProjectBoardRetryCardRpc,
+  WsProjectBoardQueueCardsRpc,
+  WsProjectBoardUnqueueCardRpc,
+  WsProjectBoardSetConcurrencyLimitRpc,
+  WsProjectBoardSubscribeChangesRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,

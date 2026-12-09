@@ -12,7 +12,7 @@ import {
   ProjectBoardInvalidMoveError,
   ProjectBoardMilestoneId,
   ProjectBoardProjectNotFoundError,
-  ProjectBoardThreadNotInProjectError,
+  ProjectBoardCardBlockedError,
   ProjectId,
   ThreadId,
   type AuthSessionState,
@@ -28,6 +28,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
@@ -84,6 +85,13 @@ const card = (id: string, column: ProjectBoardColumn, updatedAt = "2026-01-01T00
     checklist: [],
     milestoneId: null,
     blockedBy: [],
+    branch: null,
+    baseBranch: null,
+    launchState: null,
+    launchError: null,
+    buildingSince: null,
+    mergeConflictAt: null,
+    queueOrder: null,
     doneAt: null,
     archivedAt: null,
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -172,6 +180,7 @@ describe("applyProjectBoardProjectMoves", () => {
 });
 
 const makeHarness = Effect.fn("TestProjectBoard.makeHarness")(function* () {
+  const changes = yield* Queue.unbounded<{ readonly revision: number }>();
   const server = {
     cards: BOARD as ReadonlyArray<ProjectBoardCard>,
     otherCards: [] as ReadonlyArray<ProjectBoardCard>,
@@ -185,10 +194,43 @@ const makeHarness = Effect.fn("TestProjectBoard.makeHarness")(function* () {
       ProjectBoardCard,
       ProjectBoardProjectNotFoundError
     >,
-    linkStartedThread: Effect.never as Effect.Effect<
-      ProjectBoardCard,
-      ProjectBoardThreadNotInProjectError
+    startCard: Effect.never as Effect.Effect<ProjectBoardCard, ProjectBoardCardBlockedError>,
+    diffStats: Effect.succeed(null) as Effect.Effect<
+      {
+        readonly filesChanged: number;
+        readonly additions: number;
+        readonly deletions: number;
+      } | null,
+      ProjectBoardCardNotFoundError
     >,
+    mergeCard: Effect.succeed({ status: "merged" as const }) as Effect.Effect<
+      { readonly status: "merged" } | { readonly status: "conflict" },
+      ProjectBoardCardNotFoundError
+    >,
+    removeCardWorktree: Effect.void as Effect.Effect<void, ProjectBoardCardNotFoundError>,
+    sendBackCard: Effect.never as Effect.Effect<ProjectBoardCard, ProjectBoardCardNotFoundError>,
+    retryCard: Effect.never as Effect.Effect<ProjectBoardCard, ProjectBoardCardNotFoundError>,
+    queueCards: Effect.succeed({ cards: BOARD }) as Effect.Effect<
+      { readonly cards: ReadonlyArray<ProjectBoardCard> },
+      ProjectBoardProjectNotFoundError
+    >,
+    unqueueCard: Effect.never as Effect.Effect<ProjectBoardCard, ProjectBoardCardNotFoundError>,
+    setConcurrencyLimit: Effect.succeed({
+      projectId: PROJECT_ID,
+      cardPrefix: "T3",
+      concurrencyLimit: 3,
+      milestones: [],
+    }) as Effect.Effect<
+      {
+        readonly projectId: ProjectId;
+        readonly cardPrefix: string;
+        readonly concurrencyLimit: number;
+        readonly milestones: ReadonlyArray<ProjectBoardMilestone>;
+      },
+      ProjectBoardProjectNotFoundError
+    >,
+    listCalls: 0,
+    onList: (): void => undefined,
     editChecklist: Effect.never as Effect.Effect<ProjectBoardCard, ProjectBoardCardNotFoundError>,
     setArchived: Effect.never as Effect.Effect<ProjectBoardCard, ProjectBoardCardNotFoundError>,
   };
@@ -202,9 +244,16 @@ const makeHarness = Effect.fn("TestProjectBoard.makeHarness")(function* () {
       Option.some({
         client: {
           [WS_METHODS.projectBoardListCards]: (input: { readonly projectId: ProjectId }) =>
-            Effect.sync(() => ({
-              cards: input.projectId === OTHER_PROJECT_ID ? server.otherCards : server.cards,
-            })),
+            Effect.sync(() => {
+              if (input.projectId === PROJECT_ID) {
+                server.listCalls += 1;
+                server.onList();
+              }
+              return {
+                cards: input.projectId === OTHER_PROJECT_ID ? server.otherCards : server.cards,
+              };
+            }),
+          [WS_METHODS.projectBoardSubscribeChanges]: () => Stream.fromQueue(changes),
           [WS_METHODS.projectBoardListAllCards]: () =>
             Effect.sync(() => ({ cards: server.allCards })),
           [WS_METHODS.projectBoardOpenCardCounts]: () =>
@@ -218,8 +267,17 @@ const makeHarness = Effect.fn("TestProjectBoard.makeHarness")(function* () {
           [WS_METHODS.projectBoardMoveCard]: () => Effect.suspend(() => server.move),
           [WS_METHODS.projectBoardMoveCardToProject]: () =>
             Effect.suspend(() => server.moveToProject),
-          [WS_METHODS.projectBoardLinkStartedThread]: () =>
-            Effect.suspend(() => server.linkStartedThread),
+          [WS_METHODS.projectBoardStartCard]: () => Effect.suspend(() => server.startCard),
+          [WS_METHODS.projectBoardGetCardDiffStats]: () => Effect.suspend(() => server.diffStats),
+          [WS_METHODS.projectBoardMergeCard]: () => Effect.suspend(() => server.mergeCard),
+          [WS_METHODS.projectBoardRemoveCardWorktree]: () =>
+            Effect.suspend(() => server.removeCardWorktree),
+          [WS_METHODS.projectBoardSendBackCard]: () => Effect.suspend(() => server.sendBackCard),
+          [WS_METHODS.projectBoardRetryCard]: () => Effect.suspend(() => server.retryCard),
+          [WS_METHODS.projectBoardQueueCards]: () => Effect.suspend(() => server.queueCards),
+          [WS_METHODS.projectBoardUnqueueCard]: () => Effect.suspend(() => server.unqueueCard),
+          [WS_METHODS.projectBoardSetConcurrencyLimit]: () =>
+            Effect.suspend(() => server.setConcurrencyLimit),
           [WS_METHODS.projectBoardEditChecklist]: () => Effect.suspend(() => server.editChecklist),
           [WS_METHODS.projectBoardSetArchived]: () => Effect.suspend(() => server.setArchived),
         },
@@ -312,11 +370,11 @@ const makeHarness = Effect.fn("TestProjectBoard.makeHarness")(function* () {
         input: { cardId: id("a"), projectId: OTHER_PROJECT_ID, card: BOARD[0]! },
       })
       .pipe(Effect.exit, Effect.forkChild({ startImmediately: true }));
-  const linkStartedThread = () =>
-    atoms.linkStartedThread
+  const startCard = () =>
+    atoms.startCard
       .run(registry, {
         environmentId: ENVIRONMENT_ID,
-        input: { projectId: PROJECT_ID, cardId: id("a"), threadId: THREAD_ID },
+        input: { projectId: PROJECT_ID, cardId: id("a"), card: BOARD[0]! },
       })
       .pipe(Effect.exit, Effect.forkChild({ startImmediately: true }));
   const checklistShown = () =>
@@ -348,6 +406,7 @@ const makeHarness = Effect.fn("TestProjectBoard.makeHarness")(function* () {
       })
       .pipe(Effect.exit, Effect.forkChild({ startImmediately: true }));
   return {
+    atoms,
     server,
     registry,
     pendingChecklist,
@@ -369,21 +428,22 @@ const makeHarness = Effect.fn("TestProjectBoard.makeHarness")(function* () {
     shownAfterProjectMoves,
     move,
     moveToProject,
-    linkStartedThread,
+    startCard,
+    changes,
   };
 });
 
 const THREAD_ID = ThreadId.make("thread-1");
 
-describe("linkStartedThread", () => {
+describe("startCard", () => {
   it.effect("shows the card at the bottom of Building before the reply", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness();
       const reply = yield* Deferred.make<void>();
-      h.server.linkStartedThread = Deferred.await(reply).pipe(
+      h.server.startCard = Deferred.await(reply).pipe(
         Effect.as({ ...card("a", "building", "2026-01-02T00:00:00.000Z"), threadId: THREAD_ID }),
       );
-      const fiber = yield* h.linkStartedThread();
+      const fiber = yield* h.startCard();
       expect(h.shown()).toEqual(["todo:b", "building:c", "building:a", "done:d"]);
 
       yield* Deferred.succeed(reply, undefined);
@@ -394,24 +454,41 @@ describe("linkStartedThread", () => {
     }),
   );
 
-  it.effect("puts the card back when the server rejects the link", () =>
+  it.effect("puts the card back when the server refuses to start it", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness();
       const reply = yield* Deferred.make<void>();
-      h.server.linkStartedThread = Deferred.await(reply).pipe(
+      h.server.startCard = Deferred.await(reply).pipe(
         Effect.andThen(
-          Effect.fail(
-            new ProjectBoardThreadNotInProjectError({ projectId: PROJECT_ID, threadId: THREAD_ID }),
-          ),
+          Effect.fail(new ProjectBoardCardBlockedError({ cardId: id("a"), blockerCardIds: [] })),
         ),
       );
-      const fiber = yield* h.linkStartedThread();
+      const fiber = yield* h.startCard();
       expect(h.shown()).toEqual(["todo:b", "building:c", "building:a", "done:d"]);
 
       yield* Deferred.succeed(reply, undefined);
       expect(Exit.isFailure(yield* Fiber.join(fiber))).toBe(true);
       expect(h.registry.get(h.pending)).toEqual([]);
       expect(h.shown()).toEqual(layout(BOARD));
+    }),
+  );
+});
+
+describe("subscribeChanges", () => {
+  it.effect("refetches an open board when the server says a board changed", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      yield* Queue.offer(h.changes, { revision: 0 });
+      yield* h.read();
+      const refetched = yield* Deferred.make<void>();
+      h.server.onList = () => Deferred.doneUnsafe(refetched, Exit.void);
+      h.server.cards = [card("a", "review", "2026-01-03T00:00:00.000Z"), ...BOARD.slice(1)];
+      yield* Queue.offer(h.changes, { revision: 1 });
+      yield* Deferred.await(refetched);
+      // The refetch answers on the next turn; reading waits for it.
+      yield* Effect.yieldNow;
+      yield* h.read();
+      expect(h.shown()).toContain("review:a");
     }),
   );
 });
@@ -528,10 +605,29 @@ describe("isProjectBoardCardReadyToReview", () => {
 });
 
 describe("projectBoardCardThreadPrompt", () => {
-  it("prefers the prompt, then title and notes, then the title", () => {
-    expect(projectBoardCardThreadPrompt({ title: "T", notes: "N", prompt: "P" })).toBe("P");
-    expect(projectBoardCardThreadPrompt({ title: "T", notes: "N", prompt: "  " })).toBe("T\n\nN");
-    expect(projectBoardCardThreadPrompt({ title: "T", notes: null, prompt: null })).toBe("T");
+  const item = (text: string, done: boolean) => ({
+    id: ProjectBoardChecklistItemId.make(text),
+    text,
+    done,
+  });
+  it("prefers the prompt, else the title, notes and unchecked checklist items", () => {
+    expect(
+      projectBoardCardThreadPrompt({ title: "T", notes: "N", prompt: "P", checklist: [] }),
+    ).toBe("P");
+    expect(
+      projectBoardCardThreadPrompt({ title: "T", notes: "N", prompt: "  ", checklist: [] }),
+    ).toBe("T\n\nN");
+    expect(
+      projectBoardCardThreadPrompt({ title: "T", notes: null, prompt: null, checklist: [] }),
+    ).toBe("T");
+    expect(
+      projectBoardCardThreadPrompt({
+        title: "T",
+        notes: null,
+        prompt: null,
+        checklist: [item("a", false), item("b", true), item("c", false)],
+      }),
+    ).toBe("T\n\n- [ ] a\n- [ ] c");
   });
 });
 
@@ -1035,6 +1131,77 @@ describe("allCards settling", () => {
           ),
         );
         expect(shownAll).toEqual(["todo:b", "building:c", "done:d"]);
+      }),
+  );
+
+  it.effect("fetches cardDiffStats and refetches on board changes", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      h.server.diffStats = Effect.succeed({ filesChanged: 3, additions: 40, deletions: 2 });
+      const statsAtom = h.atoms.cardDiffStats({
+        environmentId: ENVIRONMENT_ID,
+        input: { cardId: ProjectBoardCardId.make("a") },
+      });
+      const unmount = h.registry.mount(statsAtom);
+      yield* Effect.addFinalizer(() => Effect.sync(unmount));
+
+      const first = yield* AtomRegistry.getResult(h.registry, statsAtom, {
+        suspendOnWaiting: true,
+      });
+      expect(first).toEqual({ filesChanged: 3, additions: 40, deletions: 2 });
+
+      h.server.diffStats = Effect.succeed({ filesChanged: 4, additions: 50, deletions: 5 });
+      yield* Queue.offer(h.changes, { revision: 2 });
+      yield* Effect.yieldNow;
+      h.registry.refresh(statsAtom);
+      const second = yield* AtomRegistry.getResult(h.registry, statsAtom, {
+        suspendOnWaiting: true,
+      });
+      expect(second).toEqual({ filesChanged: 4, additions: 50, deletions: 5 });
+    }),
+  );
+
+  it.effect(
+    "optimistically moves a card to Building on sendBackCard and rolls back on failure",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        h.server.cards = [card("a", "review"), card("c", "building")];
+        h.registry.refresh(h.query);
+        yield* h.read();
+
+        const reply = yield* Deferred.make<void>();
+        h.server.sendBackCard = Deferred.await(reply).pipe(
+          Effect.andThen(
+            Effect.fail(
+              new ProjectBoardCardNotFoundError({ cardId: ProjectBoardCardId.make("a") }),
+            ),
+          ),
+        );
+
+        const fiber = yield* h.atoms.sendBackCard
+          .run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: {
+              projectId: PROJECT_ID,
+              cardId: ProjectBoardCardId.make("a"),
+              message: "Fix tests",
+            },
+          })
+          .pipe(Effect.exit, Effect.forkChild({ startImmediately: true }));
+
+        expect(
+          layout(
+            applyProjectBoardMoves(
+              h.registry.get(h.query).pipe(AsyncResult.getOrThrow).cards,
+              h.registry.get(h.pending),
+            ),
+          ),
+        ).toEqual(["building:c", "building:a"]);
+
+        yield* Deferred.succeed(reply, undefined);
+        expect(Exit.isFailure(yield* Fiber.join(fiber))).toBe(true);
+        expect(h.registry.get(h.pending)).toEqual([]);
       }),
   );
 });

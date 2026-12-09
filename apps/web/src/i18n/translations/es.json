@@ -9115,6 +9115,14 @@
     ")…"
   ],
   "f3ff260a15bce466": "Hitos…",
+  "79b70fd0dcdeb4b7": [
+    "Límite de concurrencia (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")…"
+  ],
   "1d716405b9369793": "No se pudo cargar el tablero",
   "9bbecec926c3b695": "Reintentar",
   "fed71aaee2c0bf20": "Planifica el trabajo en todos tus proyectos",
@@ -9218,9 +9226,17 @@
   "69cbfb1272fdab0f": "Copiar prompt",
   "a8a44fa2fe5e6d52": ["Mover tarjeta ", ["title"]],
   "b7e516bfb83821e4": "Mover a",
+  "06233c411bc2628b": "Sin cambios",
   "989b1deb920c1f70": "Marcar como revisada",
   "b43a403f5c345ba1": "Hecha",
   "ff6c392262a3629b": "Iniciar hilo",
+  "7b4a8189bf52a178": "Encolar",
+  "766c460abf02c720": "Quitar de la cola",
+  "55b936e3014e16c8": "Abrir diff",
+  "1ec524bcded27152": "Fusionar",
+  "5a8725609a7298fe": "Devolver para resolver",
+  "f2ed4fff3c94994f": "Devolver",
+  "c42d81f38ee3d84b": "Eliminar worktree",
   "7943a27613e9c822": "Copiar prompt",
   "f5b66c481aa3e4df": "Editar",
   "78253300f9f94d2b": "Mover a",
@@ -9272,6 +9288,17 @@
       "v": "v"
     }
   ],
+  "b10625d4e54793ec": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · desde ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "4fc9e27415880cc4": "Tablero",
   "9eda62107551fc6d": "Todos los proyectos",
   "f798950d48d715f9": "Aún no hay tarjetas",
@@ -9299,6 +9326,8 @@
   "12ba7656499a5d7b": ["Renombrar ", ["name"]],
   "d810ec7c6078968a": ["Eliminar ", ["name"]],
   "dda0b75fc5854fda": "Eliminar",
+  "1401274934a4f4ad": "No se pudo actualizar el límite de concurrencia",
+  "3761d490e17a85e5": "Error al actualizar el límite de concurrencia.",
   "b1fbff95c333762a": "Prefijo de ID de tarjeta",
   "89cd76d461a466e2": [
     "Las nuevas tarjetas en ",
@@ -9330,6 +9359,30 @@
     },
     " se moverán a «Sin hito»."
   ],
+  "ee6f4412294c605a": "Límite de concurrencia",
+  "61882371406170bc": [
+    "Máximo de tarjetas en cola ejecutándose a la vez en ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "5c61fa69faccbc6b": "Tarjetas en paralelo",
+  "d9190a02f774bc07": [
+    "Introduce un número entre ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " y",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
   "56a9a2b6800dc38a": [["cardRef"], " está bloqueada por ", ["blockerRef"], " (", ["column"], ")"],
   "46a23a5e6669798b": "No se pudo actualizar la tarjeta",
   "f6ce90371707494d": "Error al actualizar la tarjeta.",
@@ -9360,6 +9413,23 @@
       }
     ]
   ],
+  "b2d83953d528135f": "No se pudo eliminar el worktree",
+  "ca2d41c5538eab57": "Error al eliminar el worktree.",
+  "6de5c6209ed9171a": "Worktree eliminado",
+  "8c8165d6134b4078": "No se pudo fusionar la tarjeta",
+  "ca88d32bcf6c2a9f": "Error al fusionar la tarjeta.",
+  "b23f85a777e5e54b": "Conflicto de fusión",
+  "42c8d5647c2af63c": "Devuélvela para resolver el conflicto antes de fusionar.",
+  "494fa59882344367": [["cardRef"], " fusionada"],
+  "0b3f4d8b1d156503": "Eliminar worktree",
+  "c4208b8df8a84139": "No se pudo devolver la tarjeta",
+  "0353baceaa8c0ca8": "Error al enviar comentarios al hilo vinculado.",
+  "a2a4efdb352612a1": "No se pudo reintentar la tarjeta",
+  "77cd592f17365a18": "Error al reintentar la tarjeta.",
+  "249d2ce9882488c3": "No se pudieron encolar las tarjetas",
+  "1b8a49a9cfcc2566": "Error al encolar las tarjetas.",
+  "07cad9e2f0c7d3ff": "No se pudo quitar la tarjeta de la cola",
+  "9e763356bf9c3df0": "Error al quitar la tarjeta de la cola.",
   "d917512a87e8458d": "Tablero copiado como Markdown",
   "f19b7e5e9baceb57": "No se pudo copiar el tablero",
   "161f5cfcefb404fe": "en ejecución",
@@ -9378,6 +9448,9 @@
   "e195b15ac0be5ed8": ["Añadir tarjeta rápidamente a ", ["column"]],
   "4bdd69d2b43552e3": ["Proyecto de adición rápida: ", ["project"]],
   "55c1f1fbda09abfe": ["Proyecto: ", ["project"]],
+  "eb5b11ee4b0e5379": ["En cola #", ["rank"]],
+  "f3b219fda44c8957": "En cola",
+  "866bd57e6d130fb9": ["Filtrar tarjetas que esperan entrada (", ["refs"], ")"],
   "e04dc7ddd1312199": [
     [
       "count",
@@ -9389,7 +9462,6 @@
     ]
   ],
   "1a7756ff0f96c927": "Iniciar todo",
-  "b8c8b7b567306bac": "Iniciar todo (próximamente)",
   "5ced38e8849eda2d": ["Ocultar archivadas (", ["count"], ")"],
   "6ddd6cfe9ceba5cc": ["Mostrar archivadas (", ["count"], ")"],
   "993710fc0662fbaf": "Acciones de la columna Hecho",
@@ -9411,6 +9483,38 @@
       }
     ]
   ],
+  "3ced209394011731": "Describe qué debe cambiar…",
+  "cda420249fae33b9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "¿Iniciar ",
+          ["count"],
+          " tarjeta con ",
+          ["model"],
+          "? Hasta ",
+          ["limit"],
+          " se ejecutan a la vez."
+        ],
+        "other": [
+          "¿Iniciar ",
+          ["count"],
+          " tarjetas con ",
+          ["model"],
+          "? Hasta ",
+          ["limit"],
+          " se ejecutan a la vez."
+        ]
+      }
+    ]
+  ],
+  "ef0a26c571874b77": "Conflicto de fusión",
+  "70fa7f22f38895f3": "Iniciando",
+  "512969dda2292ce4": "En ejecución",
+  "626ac31c433b9a4c": "Requiere entrada",
+  "2e40bd10322d7191": "Fallido",
   "3fe9728594a7340c": "Borrar filtros",
   "6c0a7356da0477e1": "Suelta tarjetas aquí",
   "325f8edb75816618": [
@@ -9441,6 +9545,19 @@
     " del tablero."
   ],
   "c71187ff8cff5f6d": "Las tarjetas archivadas se ocultan en Hecho por defecto y se pueden restaurar en cualquier momento.",
+  "fe51821664f180d3": "Devolver a En construcción",
+  "ca94089655cfb46f": [
+    "Envía comentarios a ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " y muévela de vuelta a En construcción."
+  ],
+  "a1dc7fedbdc7d0e6": "Comentarios",
+  "22bd7d769d80c9dc": "Iniciar todas las tarjetas",
+  "d2cda203df31d03d": "Elige un modelo predeterminado para este proyecto antes de iniciar tarjetas.",
+  "61a51a2156de1172": "Iniciar todo",
   "c854116a8e353184": [
     [
       "count",
@@ -9518,8 +9635,7 @@
   "1278b2564e8de063": "Alta",
   "eedfcd52c396c4ca": "No se pudo añadir al tablero",
   "c04c905fecfdcca5": "Añadido al tablero",
-  "170a65c89426fe11": "No se pudo iniciar el hilo",
-  "dacc56475282c993": "El hilo se inició, pero la tarjeta no se vinculó",
+  "09bb237fee3cb81b": "No se pudo iniciar la tarjeta",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
@@ -11298,7 +11414,6 @@
       "v": "v"
     }
   ],
-  "55b936e3014e16c8": "Abrir diff",
   "61ec59d311a6d89f": "En cola",
   "faafe7a671300409": "En ejecución",
   "38d6f9a6c39ef905": "Esperando",
@@ -11666,6 +11781,7 @@
   "39ca71ea767d048c": "La API del portapapeles no está disponible al copiar el mensaje fallido.",
   "9c010b165435c01c": "No se pudo copiar el mensaje fallido al portapapeles.",
   "ae723392915714b5": "Falló la tarea en segundo plano",
+  "170a65c89426fe11": "No se pudo iniciar el hilo",
   "c88afa0588d3f7a7": "Abrir borrador",
   "5df7a0256a6d139b": "Restaura este prompt cuando se haya respondido a la pregunta del agente.",
   "5608ecc50b01947d": "Las máquinas del stash no pueden ir en una respuesta",

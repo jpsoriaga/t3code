@@ -9071,6 +9071,14 @@
     ")…"
   ],
   "f3ff260a15bce466": "Milstolpar…",
+  "79b70fd0dcdeb4b7": [
+    "Samtidighetsgräns (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")…"
+  ],
   "1d716405b9369793": "Kunde inte ladda tavlan",
   "9bbecec926c3b695": "Försök igen",
   "fed71aaee2c0bf20": "Planera arbete i alla projekt",
@@ -9174,9 +9182,17 @@
   "69cbfb1272fdab0f": "Kopiera prompt",
   "a8a44fa2fe5e6d52": ["Flytta kort ", ["title"]],
   "b7e516bfb83821e4": "Flytta till",
+  "06233c411bc2628b": "Inga ändringar",
   "989b1deb920c1f70": "Markera som granskad",
   "b43a403f5c345ba1": "Klar",
   "ff6c392262a3629b": "Starta tråd",
+  "7b4a8189bf52a178": "Köa",
+  "766c460abf02c720": "Ta bort från kö",
+  "55b936e3014e16c8": "Öppna diff",
+  "1ec524bcded27152": "Slå samman",
+  "5a8725609a7298fe": "Skicka tillbaka för att lösa",
+  "f2ed4fff3c94994f": "Skicka tillbaka",
+  "c42d81f38ee3d84b": "Ta bort worktree",
   "7943a27613e9c822": "Kopiera prompt",
   "f5b66c481aa3e4df": "Redigera",
   "78253300f9f94d2b": "Flytta till",
@@ -9228,6 +9244,17 @@
       "v": "v"
     }
   ],
+  "b10625d4e54793ec": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · från ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "4fc9e27415880cc4": "Tavla",
   "9eda62107551fc6d": "Alla projekt",
   "f798950d48d715f9": "Inga kort ännu",
@@ -9255,6 +9282,8 @@
   "12ba7656499a5d7b": ["Byt namn på ", ["name"]],
   "d810ec7c6078968a": ["Ta bort ", ["name"]],
   "dda0b75fc5854fda": "Ta bort",
+  "1401274934a4f4ad": "Kunde inte uppdatera samtidighetsgränsen",
+  "3761d490e17a85e5": "Det gick inte att uppdatera samtidighetsgränsen.",
   "b1fbff95c333762a": "Kort-ID-prefix",
   "89cd76d461a466e2": [
     "Nya kort i ",
@@ -9286,6 +9315,30 @@
     },
     " flyttas till ”Ingen milstolpe”."
   ],
+  "ee6f4412294c605a": "Samtidighetsgräns",
+  "61882371406170bc": [
+    "Max antal köade kort som körs samtidigt i ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "5c61fa69faccbc6b": "Parallella kort",
+  "d9190a02f774bc07": [
+    "Ange ett tal mellan ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " och",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
   "56a9a2b6800dc38a": [["cardRef"], " blockeras av ", ["blockerRef"], " (", ["column"], ")"],
   "46a23a5e6669798b": "Kunde inte uppdatera kort",
   "f6ce90371707494d": "Det gick inte att uppdatera kortet.",
@@ -9316,6 +9369,23 @@
       }
     ]
   ],
+  "b2d83953d528135f": "Kunde inte ta bort worktree",
+  "ca2d41c5538eab57": "Det gick inte att ta bort worktree.",
+  "6de5c6209ed9171a": "Worktree borttagen",
+  "8c8165d6134b4078": "Kunde inte slå samman kortet",
+  "ca88d32bcf6c2a9f": "Det gick inte att slå samman kortet.",
+  "b23f85a777e5e54b": "Sammanslagningskonflikt",
+  "42c8d5647c2af63c": "Skicka tillbaka för att lösa konflikten innan sammanslagning.",
+  "494fa59882344367": ["Slog samman ", ["cardRef"]],
+  "0b3f4d8b1d156503": "Ta bort worktree",
+  "c4208b8df8a84139": "Kunde inte skicka tillbaka kortet",
+  "0353baceaa8c0ca8": "Det gick inte att skicka feedback till den länkade tråden.",
+  "a2a4efdb352612a1": "Kunde inte försöka igen med kortet",
+  "77cd592f17365a18": "Det gick inte att försöka igen med kortet.",
+  "249d2ce9882488c3": "Kunde inte köa korten",
+  "1b8a49a9cfcc2566": "Det gick inte att köa korten.",
+  "07cad9e2f0c7d3ff": "Kunde inte ta bort kortet från kön",
+  "9e763356bf9c3df0": "Det gick inte att ta bort kortet från kön.",
   "d917512a87e8458d": "Tavlan kopierad som Markdown",
   "f19b7e5e9baceb57": "Kunde inte kopiera tavlan",
   "161f5cfcefb404fe": "körs",
@@ -9334,6 +9404,9 @@
   "e195b15ac0be5ed8": ["Snabblägg till kort i ", ["column"]],
   "4bdd69d2b43552e3": ["Projekt för snabbläggning: ", ["project"]],
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
+  "eb5b11ee4b0e5379": ["I kö #", ["rank"]],
+  "f3b219fda44c8957": "I kö",
+  "866bd57e6d130fb9": ["Filtrera kort som väntar på svar (", ["refs"], ")"],
   "e04dc7ddd1312199": [
     [
       "count",
@@ -9345,7 +9418,6 @@
     ]
   ],
   "1a7756ff0f96c927": "Starta alla",
-  "b8c8b7b567306bac": "Starta alla (kommer snart)",
   "5ced38e8849eda2d": ["Dölj arkiverade (", ["count"], ")"],
   "6ddd6cfe9ceba5cc": ["Visa arkiverade (", ["count"], ")"],
   "993710fc0662fbaf": "Åtgärder för kolumnen Klart",
@@ -9367,6 +9439,38 @@
       }
     ]
   ],
+  "3ced209394011731": "Beskriv vad som behöver ändras…",
+  "cda420249fae33b9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Starta ",
+          ["count"],
+          " kort med ",
+          ["model"],
+          "? Upp till ",
+          ["limit"],
+          " körs samtidigt."
+        ],
+        "other": [
+          "Starta ",
+          ["count"],
+          " kort med ",
+          ["model"],
+          "? Upp till ",
+          ["limit"],
+          " körs samtidigt."
+        ]
+      }
+    ]
+  ],
+  "ef0a26c571874b77": "Sammanslagningskonflikt",
+  "70fa7f22f38895f3": "Startar",
+  "512969dda2292ce4": "Körs",
+  "626ac31c433b9a4c": "Väntar på svar",
+  "2e40bd10322d7191": "Misslyckades",
   "3fe9728594a7340c": "Rensa filter",
   "6c0a7356da0477e1": "Släpp kort här",
   "325f8edb75816618": [
@@ -9397,6 +9501,19 @@
     " från tavlan."
   ],
   "c71187ff8cff5f6d": "Arkiverade kort döljs i Klart som standard och kan återställas när som helst.",
+  "fe51821664f180d3": "Skicka tillbaka till Bygger",
+  "ca94089655cfb46f": [
+    "Skicka feedback till ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " och flytta tillbaka till Bygger."
+  ],
+  "a1dc7fedbdc7d0e6": "Feedback",
+  "22bd7d769d80c9dc": "Starta alla kort",
+  "d2cda203df31d03d": "Välj en standardmodell för projektet innan du startar kort.",
+  "61a51a2156de1172": "Starta alla",
   "c854116a8e353184": [
     [
       "count",
@@ -9474,8 +9591,7 @@
   "1278b2564e8de063": "Hög",
   "eedfcd52c396c4ca": "Kunde inte lägga till på tavlan",
   "c04c905fecfdcca5": "Tillagd på tavlan",
-  "170a65c89426fe11": "Kunde inte starta tråden",
-  "dacc56475282c993": "Tråden startades, men kortet kunde inte kopplas",
+  "09bb237fee3cb81b": "Kunde inte starta kortet",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
@@ -11263,7 +11379,6 @@
       "v": "v"
     }
   ],
-  "55b936e3014e16c8": "Öppna diff",
   "61ec59d311a6d89f": "I kö",
   "faafe7a671300409": "Körs",
   "38d6f9a6c39ef905": "Väntar",
@@ -11626,6 +11741,7 @@
   "39ca71ea767d048c": "Urklipps-API:t är inte tillgängligt vid kopiering av det misslyckade meddelandet.",
   "9c010b165435c01c": "Kunde inte kopiera det misslyckade meddelandet till urklipp.",
   "ae723392915714b5": "Bakgrundsuppgiften misslyckades",
+  "170a65c89426fe11": "Kunde inte starta tråden",
   "c88afa0588d3f7a7": "Öppna utkast",
   "5df7a0256a6d139b": "Återställ den här prompten när agentens fråga har besvarats.",
   "5608ecc50b01947d": "Undanlagda datorer kan inte ingå i ett svar",

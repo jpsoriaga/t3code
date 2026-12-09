@@ -9155,6 +9155,14 @@
     ")…"
   ],
   "f3ff260a15bce466": "Marcos…",
+  "79b70fd0dcdeb4b7": [
+    "Limite de concorrência (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")…"
+  ],
   "1d716405b9369793": "Não foi possível carregar o quadro",
   "9bbecec926c3b695": "Tentar novamente",
   "fed71aaee2c0bf20": "Planeje o trabalho em todos os projetos",
@@ -9258,9 +9266,17 @@
   "69cbfb1272fdab0f": "Copiar prompt",
   "a8a44fa2fe5e6d52": ["Mover cartão ", ["title"]],
   "b7e516bfb83821e4": "Mover para",
+  "06233c411bc2628b": "Sem alterações",
   "989b1deb920c1f70": "Marcar como revisado",
   "b43a403f5c345ba1": "Concluído",
   "ff6c392262a3629b": "Iniciar thread",
+  "7b4a8189bf52a178": "Enfileirar",
+  "766c460abf02c720": "Remover da fila",
+  "55b936e3014e16c8": "Abrir diff",
+  "1ec524bcded27152": "Mesclar",
+  "5a8725609a7298fe": "Devolver para resolver",
+  "f2ed4fff3c94994f": "Devolver",
+  "c42d81f38ee3d84b": "Remover worktree",
   "7943a27613e9c822": "Copiar prompt",
   "f5b66c481aa3e4df": "Editar",
   "78253300f9f94d2b": "Mover para",
@@ -9312,6 +9328,17 @@
       "v": "v"
     }
   ],
+  "b10625d4e54793ec": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · de ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "4fc9e27415880cc4": "Quadro",
   "9eda62107551fc6d": "Todos os projetos",
   "f798950d48d715f9": "Nenhum cartão ainda",
@@ -9339,6 +9366,8 @@
   "12ba7656499a5d7b": ["Renomear ", ["name"]],
   "d810ec7c6078968a": ["Excluir ", ["name"]],
   "dda0b75fc5854fda": "Excluir",
+  "1401274934a4f4ad": "Não foi possível atualizar o limite de concorrência",
+  "3761d490e17a85e5": "Falha ao atualizar o limite de concorrência.",
   "b1fbff95c333762a": "Prefixo de ID do cartão",
   "89cd76d461a466e2": [
     "Novos cartões em ",
@@ -9370,6 +9399,30 @@
     },
     " serão movidos para “Sem marco”."
   ],
+  "ee6f4412294c605a": "Limite de concorrência",
+  "61882371406170bc": [
+    "Máximo de cartões na fila executando ao mesmo tempo em ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "5c61fa69faccbc6b": "Cartões em paralelo",
+  "d9190a02f774bc07": [
+    "Digite um número entre ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " e",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
   "56a9a2b6800dc38a": [["cardRef"], " está bloqueado por ", ["blockerRef"], " (", ["column"], ")"],
   "46a23a5e6669798b": "Não foi possível atualizar o cartão",
   "f6ce90371707494d": "Falha ao atualizar o cartão.",
@@ -9400,6 +9453,23 @@
       }
     ]
   ],
+  "b2d83953d528135f": "Não foi possível remover o worktree",
+  "ca2d41c5538eab57": "Falha ao remover o worktree.",
+  "6de5c6209ed9171a": "Worktree removido",
+  "8c8165d6134b4078": "Não foi possível mesclar o cartão",
+  "ca88d32bcf6c2a9f": "Falha ao mesclar o cartão.",
+  "b23f85a777e5e54b": "Conflito de mesclagem",
+  "42c8d5647c2af63c": "Devolva para resolver o conflito antes de mesclar.",
+  "494fa59882344367": [["cardRef"], " mesclado"],
+  "0b3f4d8b1d156503": "Remover worktree",
+  "c4208b8df8a84139": "Não foi possível devolver o cartão",
+  "0353baceaa8c0ca8": "Falha ao enviar feedback ao tópico vinculado.",
+  "a2a4efdb352612a1": "Não foi possível tentar novamente",
+  "77cd592f17365a18": "Falha ao tentar novamente o cartão.",
+  "249d2ce9882488c3": "Não foi possível enfileirar os cartões",
+  "1b8a49a9cfcc2566": "Falha ao enfileirar os cartões.",
+  "07cad9e2f0c7d3ff": "Não foi possível remover o cartão da fila",
+  "9e763356bf9c3df0": "Falha ao remover o cartão da fila.",
   "d917512a87e8458d": "Quadro copiado como Markdown",
   "f19b7e5e9baceb57": "Não foi possível copiar o quadro",
   "161f5cfcefb404fe": "em execução",
@@ -9418,6 +9488,9 @@
   "e195b15ac0be5ed8": ["Adicionar cartão rapidamente em ", ["column"]],
   "4bdd69d2b43552e3": ["Projeto da adição rápida: ", ["project"]],
   "55c1f1fbda09abfe": ["Projeto: ", ["project"]],
+  "eb5b11ee4b0e5379": ["Na fila #", ["rank"]],
+  "f3b219fda44c8957": "Na fila",
+  "866bd57e6d130fb9": ["Filtrar cartões aguardando resposta (", ["refs"], ")"],
   "e04dc7ddd1312199": [
     [
       "count",
@@ -9429,7 +9502,6 @@
     ]
   ],
   "1a7756ff0f96c927": "Iniciar tudo",
-  "b8c8b7b567306bac": "Iniciar tudo (em breve)",
   "5ced38e8849eda2d": ["Ocultar arquivados (", ["count"], ")"],
   "6ddd6cfe9ceba5cc": ["Mostrar arquivados (", ["count"], ")"],
   "993710fc0662fbaf": "Ações da coluna Concluído",
@@ -9451,6 +9523,38 @@
       }
     ]
   ],
+  "3ced209394011731": "Descreva o que precisa mudar…",
+  "cda420249fae33b9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Iniciar ",
+          ["count"],
+          " cartão com ",
+          ["model"],
+          "? Até ",
+          ["limit"],
+          " executam por vez."
+        ],
+        "other": [
+          "Iniciar ",
+          ["count"],
+          " cartões com ",
+          ["model"],
+          "? Até ",
+          ["limit"],
+          " executam por vez."
+        ]
+      }
+    ]
+  ],
+  "ef0a26c571874b77": "Conflito de mesclagem",
+  "70fa7f22f38895f3": "Iniciando",
+  "512969dda2292ce4": "Em execução",
+  "626ac31c433b9a4c": "Aguardando resposta",
+  "2e40bd10322d7191": "Falhou",
   "3fe9728594a7340c": "Limpar filtros",
   "6c0a7356da0477e1": "Solte cartões aqui",
   "325f8edb75816618": [
@@ -9481,6 +9585,19 @@
     " do quadro."
   ],
   "c71187ff8cff5f6d": "Cartões arquivados ficam ocultos em Concluído por padrão e podem ser restaurados a qualquer momento.",
+  "fe51821664f180d3": "Devolver para Em construção",
+  "ca94089655cfb46f": [
+    "Envie feedback para ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " e mova de volta para Em construção."
+  ],
+  "a1dc7fedbdc7d0e6": "Feedback",
+  "22bd7d769d80c9dc": "Iniciar todos os cartões",
+  "d2cda203df31d03d": "Escolha um modelo padrão para este projeto antes de iniciar cartões.",
+  "61a51a2156de1172": "Iniciar tudo",
   "c854116a8e353184": [
     [
       "count",
@@ -9558,8 +9675,7 @@
   "1278b2564e8de063": "Alta",
   "eedfcd52c396c4ca": "Não foi possível adicionar ao quadro",
   "c04c905fecfdcca5": "Adicionado ao quadro",
-  "170a65c89426fe11": "Não foi possível iniciar a thread",
-  "dacc56475282c993": "A thread foi iniciada, mas o cartão não pôde ser vinculado",
+  "09bb237fee3cb81b": "Não foi possível iniciar o cartão",
   "4ece402ab42212cd": [["seconds"], "s"],
   "8e4c1631604e90ae": [["minutes"], "min ", ["seconds"], "s"],
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "min"],
@@ -11338,7 +11454,6 @@
       "v": "v"
     }
   ],
-  "55b936e3014e16c8": "Abrir diff",
   "61ec59d311a6d89f": "Na fila",
   "faafe7a671300409": "Executando",
   "38d6f9a6c39ef905": "Aguardando",
@@ -11702,6 +11817,7 @@
   "39ca71ea767d048c": "A API da área de transferência não está disponível ao copiar a mensagem com falha.",
   "9c010b165435c01c": "Falha ao copiar a mensagem com falha para a área de transferência.",
   "ae723392915714b5": "Falha na tarefa em segundo plano",
+  "170a65c89426fe11": "Não foi possível iniciar a thread",
   "c88afa0588d3f7a7": "Abrir rascunho",
   "5df7a0256a6d139b": "Restaure este prompt depois que a pergunta do agente for respondida.",
   "5608ecc50b01947d": "Máquinas guardadas não podem ir em uma resposta",

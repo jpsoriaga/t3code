@@ -17,6 +17,7 @@ import {
   type UsageLimitSourceSnapshot,
   type UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
+import { type LegacyProjectSettingsFields, resolveProjectSettings } from "./projectSettings.ts";
 
 import * as DateTime from "effect/DateTime";
 
@@ -1101,4 +1102,31 @@ export function collectProviderUsageLimits(
     }
   }
   return { createdAt: DateTime.formatIso(DateTime.makeUnsafe(now)), accounts, notices };
+}
+
+/**
+ * The model a project board card's agent starts with: the project's default model, switched to
+ * the fallback model when the default's usage is exhausted, as a new thread does. Null when the
+ * project has no default model, so the board never guesses a provider.
+ */
+export function resolveProjectBoardStartModelSelection(input: {
+  readonly settings: ServerSettings;
+  readonly projectId: ProjectId;
+  readonly project: LegacyProjectSettingsFields | null;
+  readonly providers: readonly ServerProvider[];
+  readonly now: number;
+}): ModelSelection | null {
+  const projectSettings = resolveProjectSettings(
+    input.settings,
+    input.projectId,
+    input.project,
+  ).settings;
+  return resolveNewThreadModelSelection({
+    defaultSelection: projectSettings.defaultModelSelection ?? null,
+    fallbackSelection: input.settings.fallbackModelSelection ?? null,
+    providers: input.providers,
+    settings: input.settings,
+    projectId: input.projectId,
+    now: input.now,
+  }).selection;
 }

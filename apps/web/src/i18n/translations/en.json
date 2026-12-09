@@ -8972,6 +8972,14 @@
     ")…"
   ],
   "f3ff260a15bce466": "Milestones…",
+  "79b70fd0dcdeb4b7": [
+    "Concurrency limit (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")…"
+  ],
   "1d716405b9369793": "Could not load board",
   "9bbecec926c3b695": "Retry",
   "fed71aaee2c0bf20": "Plan work across every project",
@@ -9075,9 +9083,17 @@
   "69cbfb1272fdab0f": "Copy prompt",
   "a8a44fa2fe5e6d52": ["Move card ", ["title"]],
   "b7e516bfb83821e4": "Move to",
+  "06233c411bc2628b": "No changes",
   "989b1deb920c1f70": "Mark reviewed",
   "b43a403f5c345ba1": "Done",
   "ff6c392262a3629b": "Start thread",
+  "7b4a8189bf52a178": "Queue",
+  "766c460abf02c720": "Un-queue",
+  "55b936e3014e16c8": "Open diff",
+  "1ec524bcded27152": "Merge",
+  "5a8725609a7298fe": "Send back to resolve",
+  "f2ed4fff3c94994f": "Send back",
+  "c42d81f38ee3d84b": "Remove worktree",
   "7943a27613e9c822": "Copy prompt",
   "f5b66c481aa3e4df": "Edit",
   "78253300f9f94d2b": "Move to",
@@ -9129,6 +9145,17 @@
       "v": "v"
     }
   ],
+  "b10625d4e54793ec": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · from ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "4fc9e27415880cc4": "Board",
   "9eda62107551fc6d": "All projects",
   "f798950d48d715f9": "No cards yet",
@@ -9156,6 +9183,8 @@
   "12ba7656499a5d7b": ["Rename ", ["name"]],
   "d810ec7c6078968a": ["Delete ", ["name"]],
   "dda0b75fc5854fda": "Delete",
+  "1401274934a4f4ad": "Could not update concurrency limit",
+  "3761d490e17a85e5": "Failed to update concurrency limit.",
   "b1fbff95c333762a": "Card ID prefix",
   "89cd76d461a466e2": [
     "New cards in ",
@@ -9187,6 +9216,30 @@
     },
     " will move to “No milestone”."
   ],
+  "ee6f4412294c605a": "Concurrency limit",
+  "61882371406170bc": [
+    "Maximum queued cards running at once in ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "5c61fa69faccbc6b": "Parallel cards",
+  "d9190a02f774bc07": [
+    "Enter a number between ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " and",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
   "56a9a2b6800dc38a": [["cardRef"], " is blocked by ", ["blockerRef"], " (", ["column"], ")"],
   "46a23a5e6669798b": "Could not update card",
   "f6ce90371707494d": "Failed to update card.",
@@ -9217,6 +9270,23 @@
       }
     ]
   ],
+  "b2d83953d528135f": "Could not remove worktree",
+  "ca2d41c5538eab57": "Failed to remove worktree.",
+  "6de5c6209ed9171a": "Worktree removed",
+  "8c8165d6134b4078": "Could not merge card",
+  "ca88d32bcf6c2a9f": "Failed to merge card.",
+  "b23f85a777e5e54b": "Merge conflict",
+  "42c8d5647c2af63c": "Send back to resolve the conflict before merging.",
+  "494fa59882344367": ["Merged ", ["cardRef"]],
+  "0b3f4d8b1d156503": "Remove worktree",
+  "c4208b8df8a84139": "Could not send card back",
+  "0353baceaa8c0ca8": "Failed to send feedback to the linked thread.",
+  "a2a4efdb352612a1": "Could not retry card",
+  "77cd592f17365a18": "Failed to retry card.",
+  "249d2ce9882488c3": "Could not queue cards",
+  "1b8a49a9cfcc2566": "Failed to queue cards.",
+  "07cad9e2f0c7d3ff": "Could not un-queue card",
+  "9e763356bf9c3df0": "Failed to un-queue card.",
   "d917512a87e8458d": "Board copied as Markdown",
   "f19b7e5e9baceb57": "Could not copy board",
   "161f5cfcefb404fe": "running",
@@ -9235,6 +9305,9 @@
   "e195b15ac0be5ed8": ["Quick add card to ", ["column"]],
   "4bdd69d2b43552e3": ["Quick add project: ", ["project"]],
   "55c1f1fbda09abfe": ["Project: ", ["project"]],
+  "eb5b11ee4b0e5379": ["Queued #", ["rank"]],
+  "f3b219fda44c8957": "Queued",
+  "866bd57e6d130fb9": ["Filter cards waiting for input (", ["refs"], ")"],
   "e04dc7ddd1312199": [
     [
       "count",
@@ -9246,7 +9319,6 @@
     ]
   ],
   "1a7756ff0f96c927": "Start all",
-  "b8c8b7b567306bac": "Start all (coming soon)",
   "5ced38e8849eda2d": ["Hide archived (", ["count"], ")"],
   "6ddd6cfe9ceba5cc": ["Show archived (", ["count"], ")"],
   "993710fc0662fbaf": "Done column actions",
@@ -9268,6 +9340,38 @@
       }
     ]
   ],
+  "3ced209394011731": "Describe what needs to change…",
+  "cda420249fae33b9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Start ",
+          ["count"],
+          " card with ",
+          ["model"],
+          "? Up to ",
+          ["limit"],
+          " run at once."
+        ],
+        "other": [
+          "Start ",
+          ["count"],
+          " cards with ",
+          ["model"],
+          "? Up to ",
+          ["limit"],
+          " run at once."
+        ]
+      }
+    ]
+  ],
+  "ef0a26c571874b77": "Merge conflict",
+  "70fa7f22f38895f3": "Starting",
+  "512969dda2292ce4": "Running",
+  "626ac31c433b9a4c": "Needs input",
+  "2e40bd10322d7191": "Failed",
   "3fe9728594a7340c": "Clear filters",
   "6c0a7356da0477e1": "Drop cards here",
   "325f8edb75816618": [
@@ -9298,6 +9402,19 @@
     " from the board."
   ],
   "c71187ff8cff5f6d": "Archived cards are hidden from Done by default and can be restored at any time.",
+  "fe51821664f180d3": "Send back to Building",
+  "ca94089655cfb46f": [
+    "Send feedback to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " and move it back to Building."
+  ],
+  "a1dc7fedbdc7d0e6": "Feedback",
+  "22bd7d769d80c9dc": "Start all cards",
+  "d2cda203df31d03d": "Choose a default model for this project before starting cards.",
+  "61a51a2156de1172": "Start all",
   "c854116a8e353184": [
     [
       "count",
@@ -9375,8 +9492,7 @@
   "1278b2564e8de063": "High",
   "eedfcd52c396c4ca": "Could not add to board",
   "c04c905fecfdcca5": "Added to board",
-  "170a65c89426fe11": "Could not start thread",
-  "dacc56475282c993": "Thread started, but the card was not linked",
+  "09bb237fee3cb81b": "Could not start the card",
   "4ece402ab42212cd": [["seconds"], "s"],
   "8e4c1631604e90ae": [["minutes"], "m ", ["seconds"], "s"],
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "m"],
@@ -11137,7 +11253,6 @@
       "v": "v"
     }
   ],
-  "55b936e3014e16c8": "Open diff",
   "61ec59d311a6d89f": "Queued",
   "faafe7a671300409": "Running",
   "38d6f9a6c39ef905": "Waiting",
@@ -11495,6 +11610,7 @@
   "39ca71ea767d048c": "Clipboard API is unavailable while copying failed message.",
   "9c010b165435c01c": "Failed to copy failed message to the clipboard.",
   "ae723392915714b5": "Background task failed",
+  "170a65c89426fe11": "Could not start thread",
   "c88afa0588d3f7a7": "Open draft",
   "5df7a0256a6d139b": "Restore this prompt after the agent's question is answered.",
   "5608ecc50b01947d": "Stashed machines can't go in an answer",

@@ -47,6 +47,7 @@ const PROJECTS = [
 
 const mockState = vi.hoisted(() => ({
   cards: [] as ReadonlyArray<ProjectBoardCard>,
+  liveThreads: [] as ReadonlyArray<unknown>,
   pendingMovesAtom: null as unknown as Atom.Atom<ReadonlyArray<PendingProjectBoardMove>>,
   pendingProjectMovesAtom: null as unknown as Atom.Atom<
     ReadonlyArray<PendingProjectBoardProjectMove>
@@ -57,7 +58,7 @@ const mockState = vi.hoisted(() => ({
 
 vi.mock("~/state/entities", () => ({
   useProjects: () => PROJECTS,
-  useThreadShellsForProjectRefs: () => [],
+  useThreadShellsForProjectRefs: () => mockState.liveThreads,
 }));
 
 vi.mock("~/components/Sidebar", async () => {
@@ -102,6 +103,7 @@ vi.mock("~/state/projectBoard", async () => {
     projectBoardEnvironment: {
       allCards: () => ({ kind: "allCards" }),
       projectSettings: () => ({ kind: "projectSettings" }),
+      cardDiffStats: () => ({ kind: "cardDiffStats" }),
       pendingMoves: () => mockState.pendingMovesAtom,
       pendingProjectMoves: () => mockState.pendingProjectMovesAtom,
       pendingChecklistEdits: () => emptyChecklistEdits,
@@ -112,7 +114,14 @@ vi.mock("~/state/projectBoard", async () => {
       updateCard: { permissionAtom: () => allow },
       moveCard: { permissionAtom: () => allow },
       moveCardToProject: { permissionAtom: () => allow },
-      linkStartedThread: { permissionAtom: () => allow },
+      startCard: { permissionAtom: () => allow },
+      mergeCard: { permissionAtom: () => allow },
+      removeCardWorktree: { permissionAtom: () => allow },
+      sendBackCard: { permissionAtom: () => allow },
+      retryCard: { permissionAtom: () => allow },
+      queueCards: { permissionAtom: () => allow },
+      unqueueCard: { permissionAtom: () => allow },
+      setConcurrencyLimit: { permissionAtom: () => allow },
       deleteCard: { permissionAtom: () => allow },
       setCardPrefix: { permissionAtom: () => allow },
       createMilestone: { permissionAtom: () => allow },
@@ -170,6 +179,13 @@ function makeCard(
     checklist: [],
     milestoneId: null,
     blockedBy: [],
+    branch: null,
+    baseBranch: null,
+    launchState: null,
+    launchError: null,
+    buildingSince: null,
+    mergeConflictAt: null,
+    queueOrder: null,
     doneAt: null,
     archivedAt: null,
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -183,6 +199,7 @@ function setup(cards: ReadonlyArray<ProjectBoardCard>) {
   window.localStorage.removeItem(`t3code:board-show-archived:${ENVIRONMENT_ID}`);
   window.localStorage.removeItem(`t3code:board-all-projects-last-project:v1:${ENVIRONMENT_ID}`);
   mockState.cards = cards;
+  mockState.liveThreads = [];
   mockState.createCard.mockClear();
   mockState.pendingMovesAtom = Atom.make<ReadonlyArray<PendingProjectBoardMove>>([]);
   mockState.pendingProjectMovesAtom = Atom.make<ReadonlyArray<PendingProjectBoardProjectMove>>([]);

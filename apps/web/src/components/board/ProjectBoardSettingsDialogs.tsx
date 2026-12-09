@@ -1,7 +1,9 @@
 import {
   PROJECT_BOARD_CARD_PREFIX_MAX_LENGTH,
   PROJECT_BOARD_CARD_PREFIX_PATTERN,
+  PROJECT_BOARD_MAX_CONCURRENCY_LIMIT,
   PROJECT_BOARD_MILESTONE_NAME_MAX_LENGTH,
+  PROJECT_BOARD_MIN_CONCURRENCY_LIMIT,
   type EnvironmentId,
   type ProjectBoardMilestone,
   type ProjectId,
@@ -488,5 +490,125 @@ export function ProjectBoardMilestonesDialog(props: {
         </AlertDialogPopup>
       </AlertDialog>
     </>
+  );
+}
+
+export function ProjectBoardConcurrencyDialog(props: {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+  readonly projectTitle: string;
+  readonly currentLimit: number;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}) {
+  const gt = useGT();
+  const { environmentId, projectId, projectTitle, currentLimit, open, onOpenChange } = props;
+  const setConcurrencyLimit = useAtomCommand(projectBoardEnvironment.setConcurrencyLimit);
+  const [value, setValue] = useState(String(currentLimit));
+  const [submitting, setSubmitting] = useState(false);
+
+  const parsed = Number.parseInt(value.trim(), 10);
+  const isValid =
+    Number.isInteger(parsed) &&
+    parsed >= PROJECT_BOARD_MIN_CONCURRENCY_LIMIT &&
+    parsed <= PROJECT_BOARD_MAX_CONCURRENCY_LIMIT;
+  const hasChanged = isValid && parsed !== currentLimit;
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!isValid || submitting) return;
+    if (!hasChanged) {
+      onOpenChange(false);
+      return;
+    }
+    setSubmitting(true);
+    const result = await setConcurrencyLimit({
+      environmentId,
+      input: { projectId, limit: parsed },
+    });
+    setSubmitting(false);
+    if (result._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not update concurrency limit`,
+        description: commandErrorMessage(result, gt`Failed to update concurrency limit.`),
+      });
+      return;
+    }
+    onOpenChange(false);
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !submitting) onOpenChange(false);
+      }}
+    >
+      <DialogPopup className="sm:max-w-sm">
+        <form
+          onSubmit={(event) => void handleSubmit(event)}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <DialogHeader>
+            <DialogTitle>
+              <T>Concurrency limit</T>
+            </DialogTitle>
+          </DialogHeader>
+          <DialogPanel>
+            <div className="flex flex-col gap-3">
+              <p className="text-xs text-muted-foreground">
+                <T>
+                  Maximum queued cards running at once in <Var>{projectTitle}</Var>.
+                </T>
+              </p>
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="project-board-concurrency-input"
+                  className="text-xs font-medium text-foreground"
+                >
+                  <T>Parallel cards</T>
+                </label>
+                <Input
+                  id="project-board-concurrency-input"
+                  data-testid="project-board-concurrency-input"
+                  type="number"
+                  min={PROJECT_BOARD_MIN_CONCURRENCY_LIMIT}
+                  max={PROJECT_BOARD_MAX_CONCURRENCY_LIMIT}
+                  value={value}
+                  onChange={(event) => setValue(event.target.value)}
+                  autoFocus
+                  disabled={submitting}
+                />
+                {value.length > 0 && !isValid ? (
+                  <p
+                    role="alert"
+                    data-testid="project-board-concurrency-error"
+                    className="text-xs text-destructive"
+                  >
+                    <T>
+                      Enter a number between <Var>{PROJECT_BOARD_MIN_CONCURRENCY_LIMIT}</Var> and{" "}
+                      <Var>{PROJECT_BOARD_MAX_CONCURRENCY_LIMIT}</Var>.
+                    </T>
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          </DialogPanel>
+          <DialogFooter>
+            <DialogClose render={<Button type="button" variant="outline" disabled={submitting} />}>
+              <T>Cancel</T>
+            </DialogClose>
+            <Button
+              type="submit"
+              data-testid="project-board-concurrency-save"
+              disabled={!isValid || submitting}
+            >
+              <T>Save</T>
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogPopup>
+    </Dialog>
   );
 }

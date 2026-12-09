@@ -10054,6 +10054,14 @@
     ")…"
   ],
   "f3ff260a15bce466": "Kamienie milowe…",
+  "79b70fd0dcdeb4b7": [
+    "Limit współbieżności (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")…"
+  ],
   "1d716405b9369793": "Nie udało się załadować tablicy",
   "9bbecec926c3b695": "Ponów",
   "fed71aaee2c0bf20": "Planuj pracę we wszystkich projektach",
@@ -10157,9 +10165,17 @@
   "69cbfb1272fdab0f": "Kopiuj prompt",
   "a8a44fa2fe5e6d52": ["Przenieś kartę ", ["title"]],
   "b7e516bfb83821e4": "Przenieś do",
+  "06233c411bc2628b": "Brak zmian",
   "989b1deb920c1f70": "Oznacz jako przejrzane",
   "b43a403f5c345ba1": "Gotowe",
   "ff6c392262a3629b": "Uruchom wątek",
+  "7b4a8189bf52a178": "Dodaj do kolejki",
+  "766c460abf02c720": "Usuń z kolejki",
+  "55b936e3014e16c8": "Otwórz diff",
+  "1ec524bcded27152": "Scal",
+  "5a8725609a7298fe": "Odeślij do rozwiązania",
+  "f2ed4fff3c94994f": "Odeślij",
+  "c42d81f38ee3d84b": "Usuń worktree",
   "7943a27613e9c822": "Kopiuj prompt",
   "f5b66c481aa3e4df": "Edytuj",
   "78253300f9f94d2b": "Przenieś do",
@@ -10211,6 +10227,17 @@
       "v": "v"
     }
   ],
+  "b10625d4e54793ec": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · z ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "4fc9e27415880cc4": "Tablica",
   "9eda62107551fc6d": "Wszystkie projekty",
   "f798950d48d715f9": "Brak kart",
@@ -10238,6 +10265,8 @@
   "12ba7656499a5d7b": ["Zmień nazwę ", ["name"]],
   "d810ec7c6078968a": ["Usuń ", ["name"]],
   "dda0b75fc5854fda": "Usuń",
+  "1401274934a4f4ad": "Nie udało się zaktualizować limitu współbieżności",
+  "3761d490e17a85e5": "Aktualizacja limitu współbieżności nie powiodła się.",
   "b1fbff95c333762a": "Prefiks ID karty",
   "89cd76d461a466e2": [
     "Nowe karty w ",
@@ -10268,6 +10297,30 @@
       "v": "v"
     },
     " zostaną przeniesione do „Brak kamienia milowego”."
+  ],
+  "ee6f4412294c605a": "Limit współbieżności",
+  "61882371406170bc": [
+    "Maksymalna liczba kart z kolejki działających jednocześnie w ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "5c61fa69faccbc6b": "Karty równoległe",
+  "d9190a02f774bc07": [
+    "Wpisz liczbę od ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " do",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
   ],
   "56a9a2b6800dc38a": [
     ["cardRef"],
@@ -10310,6 +10363,23 @@
       }
     ]
   ],
+  "b2d83953d528135f": "Nie udało się usunąć worktree",
+  "ca2d41c5538eab57": "Usuwanie worktree nie powiodło się.",
+  "6de5c6209ed9171a": "Usunięto worktree",
+  "8c8165d6134b4078": "Nie udało się scalić karty",
+  "ca88d32bcf6c2a9f": "Scalanie karty nie powiodło się.",
+  "b23f85a777e5e54b": "Konflikt scalania",
+  "42c8d5647c2af63c": "Odeślij kartę, aby rozwiązać konflikt przed scaleniem.",
+  "494fa59882344367": ["Scalono ", ["cardRef"]],
+  "0b3f4d8b1d156503": "Usuń worktree",
+  "c4208b8df8a84139": "Nie udało się odesłać karty",
+  "0353baceaa8c0ca8": "Nie udało się wysłać uwag do powiązanego wątku.",
+  "a2a4efdb352612a1": "Nie udało się ponowić karty",
+  "77cd592f17365a18": "Ponowienie karty nie powiodło się.",
+  "249d2ce9882488c3": "Nie udało się dodać kart do kolejki",
+  "1b8a49a9cfcc2566": "Dodanie kart do kolejki nie powiodło się.",
+  "07cad9e2f0c7d3ff": "Nie udało się usunąć karty z kolejki",
+  "9e763356bf9c3df0": "Usunięcie karty z kolejki nie powiodło się.",
   "d917512a87e8458d": "Skopiowano tablicę jako Markdown",
   "f19b7e5e9baceb57": "Nie udało się skopiować tablicy",
   "161f5cfcefb404fe": "działa",
@@ -10328,6 +10398,9 @@
   "e195b15ac0be5ed8": ["Szybko dodaj kartę do ", ["column"]],
   "4bdd69d2b43552e3": ["Projekt szybkiego dodawania: ", ["project"]],
   "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
+  "eb5b11ee4b0e5379": ["W kolejce #", ["rank"]],
+  "f3b219fda44c8957": "W kolejce",
+  "866bd57e6d130fb9": ["Filtruj karty czekające na odpowiedź (", ["refs"], ")"],
   "e04dc7ddd1312199": [
     [
       "count",
@@ -10341,7 +10414,6 @@
     ]
   ],
   "1a7756ff0f96c927": "Uruchom wszystkie",
-  "b8c8b7b567306bac": "Uruchom wszystkie (wkrótce)",
   "5ced38e8849eda2d": ["Ukryj zarchiwizowane (", ["count"], ")"],
   "6ddd6cfe9ceba5cc": ["Pokaż zarchiwizowane (", ["count"], ")"],
   "993710fc0662fbaf": "Akcje kolumny Gotowe",
@@ -10365,6 +10437,38 @@
       }
     ]
   ],
+  "3ced209394011731": "Opisz, co trzeba zmienić…",
+  "cda420249fae33b9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Uruchomić ",
+          ["count"],
+          " kartę modelem ",
+          ["model"],
+          "? Jednocześnie działa do ",
+          ["limit"],
+          "."
+        ],
+        "other": [
+          "Uruchomić ",
+          ["count"],
+          " kart modelem ",
+          ["model"],
+          "? Jednocześnie działa do ",
+          ["limit"],
+          "."
+        ]
+      }
+    ]
+  ],
+  "ef0a26c571874b77": "Konflikt scalania",
+  "70fa7f22f38895f3": "Uruchamianie",
+  "512969dda2292ce4": "Działa",
+  "626ac31c433b9a4c": "Wymaga odpowiedzi",
+  "2e40bd10322d7191": "Błąd",
   "3fe9728594a7340c": "Wyczyść filtry",
   "6c0a7356da0477e1": "Upuść karty tutaj",
   "325f8edb75816618": [
@@ -10395,6 +10499,19 @@
     " z tablicy."
   ],
   "c71187ff8cff5f6d": "Zarchiwizowane karty są domyślnie ukryte w kolumnie Gotowe i można je w dowolnym momencie przywrócić.",
+  "fe51821664f180d3": "Odeślij do realizacji",
+  "ca94089655cfb46f": [
+    "Wyślij uwagi do ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " i przenieś z powrotem do realizacji."
+  ],
+  "a1dc7fedbdc7d0e6": "Uwagi",
+  "22bd7d769d80c9dc": "Uruchom wszystkie karty",
+  "d2cda203df31d03d": "Wybierz domyślny model dla tego projektu przed uruchomieniem kart.",
+  "61a51a2156de1172": "Uruchom wszystkie",
   "c854116a8e353184": [
     [
       "count",
@@ -10484,8 +10601,7 @@
   "1278b2564e8de063": "Wysoki",
   "eedfcd52c396c4ca": "Nie udało się dodać do tablicy",
   "c04c905fecfdcca5": "Dodano do tablicy",
-  "170a65c89426fe11": "Nie udało się uruchomić wątku",
-  "dacc56475282c993": "Wątek został uruchomiony, ale nie udało się powiązać karty",
+  "09bb237fee3cb81b": "Nie udało się uruchomić karty",
   "4ece402ab42212cd": [["seconds"], "s"],
   "8e4c1631604e90ae": [["minutes"], "m ", ["seconds"], "s"],
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "m"],
@@ -12308,7 +12424,6 @@
       "v": "v"
     }
   ],
-  "55b936e3014e16c8": "Otwórz diff",
   "61ec59d311a6d89f": "W kolejce",
   "faafe7a671300409": "W toku",
   "38d6f9a6c39ef905": "Oczekiwanie",
@@ -12704,6 +12819,7 @@
   "39ca71ea767d048c": "Clipboard API jest niedostępne podczas kopiowania nieudanej wiadomości.",
   "9c010b165435c01c": "Nie udało się skopiować nieudanej wiadomości do schowka.",
   "ae723392915714b5": "Zadanie w tle nie powiodło się",
+  "170a65c89426fe11": "Nie udało się uruchomić wątku",
   "c88afa0588d3f7a7": "Otwórz wersję roboczą",
   "5df7a0256a6d139b": "Przywróć ten prompt po udzieleniu odpowiedzi na pytanie agenta.",
   "5608ecc50b01947d": "Odłożonych komputerów nie można użyć w odpowiedzi",

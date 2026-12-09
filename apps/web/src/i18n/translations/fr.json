@@ -9177,6 +9177,14 @@
     ")…"
   ],
   "f3ff260a15bce466": "Jalons…",
+  "79b70fd0dcdeb4b7": [
+    "Limite de concurrence (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")…"
+  ],
   "1d716405b9369793": "Impossible de charger le tableau",
   "9bbecec926c3b695": "Réessayer",
   "fed71aaee2c0bf20": "Planifiez le travail sur tous vos projets",
@@ -9280,9 +9288,17 @@
   "69cbfb1272fdab0f": "Copier le prompt",
   "a8a44fa2fe5e6d52": ["Déplacer la carte ", ["title"]],
   "b7e516bfb83821e4": "Déplacer vers",
+  "06233c411bc2628b": "Aucune modification",
   "989b1deb920c1f70": "Marquer comme vérifiée",
   "b43a403f5c345ba1": "Terminée",
   "ff6c392262a3629b": "Démarrer un fil",
+  "7b4a8189bf52a178": "Mettre en file",
+  "766c460abf02c720": "Retirer de la file",
+  "55b936e3014e16c8": "Ouvrir le diff",
+  "1ec524bcded27152": "Fusionner",
+  "5a8725609a7298fe": "Renvoyer pour résoudre",
+  "f2ed4fff3c94994f": "Renvoyer",
+  "c42d81f38ee3d84b": "Supprimer le worktree",
   "7943a27613e9c822": "Copier le prompt",
   "f5b66c481aa3e4df": "Modifier",
   "78253300f9f94d2b": "Déplacer vers",
@@ -9334,6 +9350,17 @@
       "v": "v"
     }
   ],
+  "b10625d4e54793ec": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · depuis ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "4fc9e27415880cc4": "Tableau",
   "9eda62107551fc6d": "Tous les projets",
   "f798950d48d715f9": "Aucune carte pour le moment",
@@ -9361,6 +9388,8 @@
   "12ba7656499a5d7b": ["Renommer ", ["name"]],
   "d810ec7c6078968a": ["Supprimer ", ["name"]],
   "dda0b75fc5854fda": "Supprimer",
+  "1401274934a4f4ad": "Impossible de mettre à jour la limite de concurrence",
+  "3761d490e17a85e5": "Échec de la mise à jour de la limite de concurrence.",
   "b1fbff95c333762a": "Préfixe d’ID de carte",
   "89cd76d461a466e2": [
     "Les nouvelles cartes dans ",
@@ -9392,6 +9421,30 @@
     },
     " seront déplacées vers « Aucun jalon »."
   ],
+  "ee6f4412294c605a": "Limite de concurrence",
+  "61882371406170bc": [
+    "Nombre maximal de cartes en file exécutées simultanément dans ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "5c61fa69faccbc6b": "Cartes en parallèle",
+  "d9190a02f774bc07": [
+    "Saisissez un nombre entre ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " et",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
   "56a9a2b6800dc38a": [["cardRef"], " est bloquée par ", ["blockerRef"], " (", ["column"], ")"],
   "46a23a5e6669798b": "Impossible de mettre à jour la carte",
   "f6ce90371707494d": "Échec de la mise à jour de la carte.",
@@ -9422,6 +9475,23 @@
       }
     ]
   ],
+  "b2d83953d528135f": "Impossible de supprimer le worktree",
+  "ca2d41c5538eab57": "Échec de la suppression du worktree.",
+  "6de5c6209ed9171a": "Worktree supprimé",
+  "8c8165d6134b4078": "Impossible de fusionner la carte",
+  "ca88d32bcf6c2a9f": "Échec de la fusion de la carte.",
+  "b23f85a777e5e54b": "Conflit de fusion",
+  "42c8d5647c2af63c": "Renvoyez la carte pour résoudre le conflit avant de fusionner.",
+  "494fa59882344367": [["cardRef"], " fusionnée"],
+  "0b3f4d8b1d156503": "Supprimer le worktree",
+  "c4208b8df8a84139": "Impossible de renvoyer la carte",
+  "0353baceaa8c0ca8": "Échec de l'envoi du retour au fil lié.",
+  "a2a4efdb352612a1": "Impossible de réessayer la carte",
+  "77cd592f17365a18": "Échec de la nouvelle tentative.",
+  "249d2ce9882488c3": "Impossible de mettre les cartes en file",
+  "1b8a49a9cfcc2566": "Échec de la mise en file des cartes.",
+  "07cad9e2f0c7d3ff": "Impossible de retirer la carte de la file",
+  "9e763356bf9c3df0": "Échec du retrait de la file.",
   "d917512a87e8458d": "Tableau copié en Markdown",
   "f19b7e5e9baceb57": "Impossible de copier le tableau",
   "161f5cfcefb404fe": "en cours",
@@ -9440,6 +9510,9 @@
   "e195b15ac0be5ed8": ["Ajout rapide d’une carte dans ", ["column"]],
   "4bdd69d2b43552e3": ["Projet d’ajout rapide : ", ["project"]],
   "55c1f1fbda09abfe": ["Projet : ", ["project"]],
+  "eb5b11ee4b0e5379": ["En file #", ["rank"]],
+  "f3b219fda44c8957": "En file",
+  "866bd57e6d130fb9": ["Filtrer les cartes en attente de réponse (", ["refs"], ")"],
   "e04dc7ddd1312199": [
     [
       "count",
@@ -9451,7 +9524,6 @@
     ]
   ],
   "1a7756ff0f96c927": "Tout démarrer",
-  "b8c8b7b567306bac": "Tout démarrer (bientôt disponible)",
   "5ced38e8849eda2d": ["Masquer les archivées (", ["count"], ")"],
   "6ddd6cfe9ceba5cc": ["Afficher les archivées (", ["count"], ")"],
   "993710fc0662fbaf": "Actions de la colonne Terminé",
@@ -9473,6 +9545,38 @@
       }
     ]
   ],
+  "3ced209394011731": "Décrivez ce qui doit changer…",
+  "cda420249fae33b9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Démarrer ",
+          ["count"],
+          " carte avec ",
+          ["model"],
+          " ? Jusqu'à ",
+          ["limit"],
+          " s'exécutent en même temps."
+        ],
+        "other": [
+          "Démarrer ",
+          ["count"],
+          " cartes avec ",
+          ["model"],
+          " ? Jusqu'à ",
+          ["limit"],
+          " s'exécutent en même temps."
+        ]
+      }
+    ]
+  ],
+  "ef0a26c571874b77": "Conflit de fusion",
+  "70fa7f22f38895f3": "Démarrage",
+  "512969dda2292ce4": "En cours",
+  "626ac31c433b9a4c": "Réponse requise",
+  "2e40bd10322d7191": "Échec",
   "3fe9728594a7340c": "Effacer les filtres",
   "6c0a7356da0477e1": "Déposer des cartes ici",
   "325f8edb75816618": [
@@ -9503,6 +9607,19 @@
     " du tableau."
   ],
   "c71187ff8cff5f6d": "Les cartes archivées sont masquées dans Terminé par défaut et peuvent être restaurées à tout moment.",
+  "fe51821664f180d3": "Renvoyer en cours",
+  "ca94089655cfb46f": [
+    "Envoyer un retour à ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " et la remettre en cours."
+  ],
+  "a1dc7fedbdc7d0e6": "Retour",
+  "22bd7d769d80c9dc": "Tout démarrer",
+  "d2cda203df31d03d": "Choisissez un modèle par défaut pour ce projet avant de démarrer des cartes.",
+  "61a51a2156de1172": "Tout démarrer",
   "c854116a8e353184": [
     [
       "count",
@@ -9580,8 +9697,7 @@
   "1278b2564e8de063": "Haute",
   "eedfcd52c396c4ca": "Impossible d'ajouter au tableau",
   "c04c905fecfdcca5": "Ajouté au tableau",
-  "170a65c89426fe11": "Impossible de démarrer le fil",
-  "dacc56475282c993": "Le fil a démarré, mais la carte n'a pas pu être liée",
+  "09bb237fee3cb81b": "Impossible de démarrer la carte",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
@@ -11375,7 +11491,6 @@
       "v": "v"
     }
   ],
-  "55b936e3014e16c8": "Ouvrir le diff",
   "61ec59d311a6d89f": "En file d’attente",
   "faafe7a671300409": "En cours",
   "38d6f9a6c39ef905": "En attente",
@@ -11742,6 +11857,7 @@
   "39ca71ea767d048c": "L’API Presse-papiers n’est pas disponible pour copier le message en échec.",
   "9c010b165435c01c": "Impossible de copier le message en échec dans le presse-papiers.",
   "ae723392915714b5": "Échec de la tâche en arrière-plan",
+  "170a65c89426fe11": "Impossible de démarrer le fil",
   "c88afa0588d3f7a7": "Ouvrir le brouillon",
   "5df7a0256a6d139b": "Restaurez ce prompt une fois la question de l’agent répondue.",
   "5608ecc50b01947d": "Les machines mises de côté ne peuvent pas aller dans une réponse",

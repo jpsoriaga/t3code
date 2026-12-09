@@ -1,5 +1,6 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   projectBoardCardThreadPrompt,
@@ -8,15 +9,17 @@ import {
 import {
   formatProjectBoardCardRef,
   PROJECT_BOARD_COLUMNS,
+  projectBoardCardAgentStatus,
   type EnvironmentId,
   type ProjectBoardCard,
+  type ProjectBoardCardId,
   type ProjectBoardColumn,
   type ProjectBoardMilestone,
   type ProjectBoardPriority,
   type ThreadId,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -25,12 +28,19 @@ import {
   CheckCheckIcon,
   CheckIcon,
   CopyIcon,
+  FileDiffIcon,
   FlagIcon,
+  FolderMinusIcon,
+  GitBranchIcon,
+  ListMinusIcon,
+  ListPlusIcon,
   MessageSquareIcon,
   MoreHorizontalIcon,
   PencilIcon,
   PlayIcon,
+  RotateCcwIcon,
   Trash2Icon,
+  Undo2Icon,
 } from "lucide-react";
 import {
   Fragment,
@@ -44,6 +54,7 @@ import {
 import { ProviderInstanceIcon } from "~/components/chat/ProviderInstanceIcon";
 import { getTriggerDisplayModelName } from "~/components/chat/providerIconUtils";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
+import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { RelativeTime } from "~/components/RelativeTime";
 import { resolveSidebarRowStatus } from "~/components/Sidebar.logic";
 import type { SidebarProviderEntry } from "~/components/sidebar/SidebarThreadRow";
@@ -63,11 +74,15 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { toastManager } from "~/components/ui/toast";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { cn } from "~/lib/utils";
+import { useRightPanelStore } from "~/rightPanelStore";
+import { projectBoardEnvironment } from "~/state/projectBoard";
+import { useEnvironmentQuery } from "~/state/query";
 import type { Project } from "~/types";
 import { BoardChecklistProgress } from "./BoardChecklist";
 import { BOARD_COLUMN_LABELS } from "./boardColumns";
 import { labelColorClass } from "./boardLabels";
-import { isBoardLinkedThreadReadyToReview } from "./boardPreferences";
+import { boardThreadActivity, isBoardLinkedThreadReadyToReview } from "./boardPreferences";
+import { ProjectBoardCardStatusPill } from "./ProjectBoardShared";
 
 export interface ProjectBoardLinkedThread {
   readonly id: ThreadId;
@@ -78,6 +93,49 @@ export interface ProjectBoardLinkedThread {
 }
 
 const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Map();
+
+function CardDiffStats(props: {
+  readonly environmentId: EnvironmentId;
+  readonly cardId: ProjectBoardCardId;
+}) {
+  const gt = useGT();
+  const query = useEnvironmentQuery(
+    projectBoardEnvironment.cardDiffStats({
+      environmentId: props.environmentId,
+      input: { cardId: props.cardId },
+    }),
+  );
+  const stats = query.data;
+  if (stats === null || stats === undefined) return null;
+  if (stats.filesChanged === 0 && stats.additions === 0 && stats.deletions === 0) {
+    return (
+      <span
+        data-testid="project-board-card-diff-stats"
+        className="inline-flex items-center text-2xs text-muted-foreground"
+      >
+        <T context="board card diff stats when branch has no changes">No changes</T>
+      </span>
+    );
+  }
+  const filesLabel = gt`${plural(
+    { count: stats.filesChanged },
+    {
+      one: part`${{ count: stats.filesChanged }} file`,
+      other: part`${{ count: stats.filesChanged }} files`,
+    },
+  )}`;
+  return (
+    <span
+      data-testid="project-board-card-diff-stats"
+      className="inline-flex items-center gap-1 font-mono text-2xs text-muted-foreground tabular-nums"
+    >
+      <span>{filesLabel}</span>
+      <span aria-hidden>·</span>
+      <span className="text-success-foreground">+{stats.additions}</span>
+      <span className="text-destructive-foreground">−{stats.deletions}</span>
+    </span>
+  );
+}
 
 const PRIORITY_EDGE_CLASS: Record<ProjectBoardPriority, string> = {
   none: "",
@@ -141,6 +199,14 @@ interface ProjectBoardCardItemProps {
   readonly onStartThread?: ((card: ProjectBoardCard) => void) | undefined;
   readonly onMarkReviewed?: ((card: ProjectBoardCard) => void) | undefined;
   readonly onMarkDone?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly queueRank?: number | null | undefined;
+  readonly onMergeCard?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onRemoveWorktree?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onSendBackCard?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onSendBackToResolve?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onRetryCard?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onQueueCard?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly onUnqueueCard?: ((card: ProjectBoardCard) => void) | undefined;
 }
 
 function ProjectBoardCardSurface(
@@ -196,6 +262,14 @@ function ProjectBoardCardSurface(
     onStartThread,
     onMarkReviewed,
     onMarkDone,
+    queueRank = null,
+    onMergeCard,
+    onRemoveWorktree,
+    onSendBackCard,
+    onSendBackToResolve,
+    onRetryCard,
+    onQueueCard,
+    onUnqueueCard,
     cardRef,
     style,
     isDragging = false,
@@ -215,13 +289,46 @@ function ProjectBoardCardSurface(
       : null;
 
   const liveShell = linkedThread?.shell ?? null;
+  const threadActivity = boardThreadActivity(liveShell);
+  const agentStatus = projectBoardCardAgentStatus(card, threadActivity);
   const ready = isBoardLinkedThreadReadyToReview(card, liveShell);
+  const showReadyBadge = ready && agentStatus === null;
   const showMarkReviewed = ready && canEdit && onMarkReviewed !== undefined;
   const showMarkDone =
     ready && canEdit && canMove && onMarkDone !== undefined && card.column !== "done";
   const showArchiveAction =
     canArchive && card.column === "done" && !isArchived && onArchive !== undefined;
   const showRestoreAction = canArchive && isArchived && onRestore !== undefined;
+  const isReviewWithBranch =
+    card.column === "review" && card.threadId !== null && card.branch !== null;
+  const showOpenDiff = isReviewWithBranch && linkedThread !== null;
+  const showMerge = isReviewWithBranch && onMergeCard !== undefined;
+  const showSendBack =
+    card.column === "review" && card.threadId !== null && onSendBackCard !== undefined;
+  const showSendBackToResolve =
+    isReviewWithBranch &&
+    card.mergeConflictAt !== null &&
+    card.baseBranch !== null &&
+    onSendBackToResolve !== undefined;
+  const showRetry = agentStatus === "failed" && onRetryCard !== undefined;
+  const showRemoveWorktree =
+    card.column === "done" && liveShell?.worktreePath != null && onRemoveWorktree !== undefined;
+  const showQueue =
+    card.column === "todo" &&
+    card.threadId === null &&
+    card.queueOrder === null &&
+    onQueueCard !== undefined;
+  const showUnqueue =
+    card.column === "todo" && card.queueOrder !== null && onUnqueueCard !== undefined;
+
+  function handleOpenDiff() {
+    if (linkedThread === null) return;
+    useRightPanelStore.getState().open(scopeThreadRef(environmentId, linkedThread.id), "diff");
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId, threadId: linkedThread.id },
+    });
+  }
 
   const trimmedQuery = searchQuery.trim();
   const lowerQuery = trimmedQuery.toLowerCase();
@@ -254,13 +361,11 @@ function ProjectBoardCardSurface(
       ? `${providerEntry.displayName} · ${modelLabel}`
       : (modelLabel ?? providerEntry?.displayName ?? null);
 
-  let linkedThreadRunning = false;
   let statusDotClass = "bg-muted-foreground/50";
   let statusLabel = gt({ context: "linked thread status" })`Idle`;
   if (liveShell !== null) {
     const rowStatus = resolveSidebarRowStatus(liveShell);
     if (rowStatus === "preparing" || rowStatus === "working") {
-      linkedThreadRunning = true;
       statusDotClass = "bg-info";
       statusLabel = gt({ context: "linked thread status" })`Running`;
     } else if (
@@ -291,6 +396,9 @@ function ProjectBoardCardSurface(
         : gt`Blocked by ${{ ref: firstBlockerRef }} (${{ column: firstBlockerColumn }})`
       : null;
   const startThreadLabel = gt`Start thread`;
+  // A card's agent starts once; only a launch that failed can be started again.
+  const showStart =
+    onStartThread !== undefined && (card.threadId === null || card.launchState === "failed");
 
   function handleCopyPrompt() {
     copyToClipboard(projectBoardCardThreadPrompt(card), undefined);
@@ -328,7 +436,7 @@ function ProjectBoardCardSurface(
         isShaking && "board-card-shake",
         !isArchived && PRIORITY_EDGE_CLASS[card.priority],
         isArchived && "opacity-65",
-        ready &&
+        showReadyBadge &&
           !isArchived &&
           "[--board-card-surface:color-mix(in_srgb,var(--success)_4%,var(--card))] ring-1 ring-success/50",
         !isOverlay &&
@@ -389,14 +497,68 @@ function ProjectBoardCardSurface(
                   </MenuItem>
                 ) : null}
                 {showMarkReviewed || showMarkDone ? <MenuSeparator /> : null}
-                {onStartThread !== undefined ? (
+                {showStart ? (
                   <MenuItem
-                    disabled={linkedThreadRunning || isBlocked}
+                    disabled={isBlocked}
                     title={blockedTooltip ?? undefined}
-                    onClick={() => onStartThread(card)}
+                    onClick={() => onStartThread?.(card)}
                   >
                     <PlayIcon aria-hidden />
                     <T>Start thread</T>
+                  </MenuItem>
+                ) : null}
+                {showQueue ? (
+                  <MenuItem
+                    data-testid="project-board-card-queue"
+                    onClick={() => onQueueCard(card)}
+                  >
+                    <ListPlusIcon aria-hidden />
+                    <T context="board card action, add to run queue">Queue</T>
+                  </MenuItem>
+                ) : null}
+                {showUnqueue ? (
+                  <MenuItem
+                    data-testid="project-board-card-unqueue"
+                    onClick={() => onUnqueueCard(card)}
+                  >
+                    <ListMinusIcon aria-hidden />
+                    <T context="board card action, remove from run queue">Un-queue</T>
+                  </MenuItem>
+                ) : null}
+                {showRetry ? (
+                  <MenuItem onClick={() => onRetryCard(card)}>
+                    <RotateCcwIcon aria-hidden />
+                    <T>Retry</T>
+                  </MenuItem>
+                ) : null}
+                {showOpenDiff ? (
+                  <MenuItem onClick={handleOpenDiff}>
+                    <FileDiffIcon aria-hidden />
+                    <T>Open diff</T>
+                  </MenuItem>
+                ) : null}
+                {showMerge ? (
+                  <MenuItem onClick={() => onMergeCard(card)}>
+                    <PullRequestGlyph.merged aria-hidden />
+                    <T context="board card action, merge branch">Merge</T>
+                  </MenuItem>
+                ) : null}
+                {showSendBackToResolve ? (
+                  <MenuItem onClick={() => onSendBackToResolve(card)}>
+                    <Undo2Icon aria-hidden />
+                    <T>Send back to resolve</T>
+                  </MenuItem>
+                ) : null}
+                {showSendBack ? (
+                  <MenuItem onClick={() => onSendBackCard(card)}>
+                    <Undo2Icon aria-hidden />
+                    <T>Send back</T>
+                  </MenuItem>
+                ) : null}
+                {showRemoveWorktree ? (
+                  <MenuItem onClick={() => onRemoveWorktree(card)}>
+                    <FolderMinusIcon aria-hidden />
+                    <T>Remove worktree</T>
                   </MenuItem>
                 ) : null}
                 <MenuItem onClick={handleCopyPrompt}>
@@ -499,15 +661,15 @@ function ProjectBoardCardSurface(
               <CheckCheckIcon aria-hidden />
             </SharedTooltipTrigger>
           ) : null}
-          {onStartThread !== undefined ? (
+          {showStart ? (
             <SharedTooltipTrigger
               render={
                 <Button
                   size="icon-xs"
                   variant="ghost-muted"
-                  disabled={linkedThreadRunning || isBlocked}
+                  disabled={isBlocked}
                   aria-label={blockedTooltip ?? startThreadLabel}
-                  onClick={() => onStartThread(card)}
+                  onClick={() => onStartThread?.(card)}
                 />
               }
               label={blockedTooltip ?? startThreadLabel}
@@ -593,12 +755,13 @@ function ProjectBoardCardSurface(
       ) : null}
 
       <div className="flex flex-wrap items-center gap-1.5" data-testid="project-board-card-meta">
+        <ProjectBoardCardStatusPill status={agentStatus} queueRank={queueRank} />
         {isArchived ? (
           <Badge variant="secondary" size="sm" data-testid="project-board-card-archived-badge">
             <T context="board card state">Archived</T>
           </Badge>
         ) : null}
-        {ready ? (
+        {showReadyBadge ? (
           <Badge variant="success" size="sm" data-testid="project-board-card-ready-pill">
             <T>Ready to review</T>
           </Badge>
@@ -694,7 +857,126 @@ function ProjectBoardCardSurface(
         </span>
       </div>
 
-      {card.threadId !== null ? (
+      {card.launchState === "failed" && card.launchError !== null ? (
+        <p
+          data-testid="project-board-card-launch-error"
+          className="line-clamp-2 text-2xs text-destructive-foreground"
+        >
+          {card.launchError}
+        </p>
+      ) : null}
+
+      {card.branch !== null ? (
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <span
+            data-testid="project-board-card-branch"
+            className="inline-flex max-w-full items-center gap-1.5 font-mono text-2xs text-muted-foreground"
+          >
+            <GitBranchIcon aria-hidden className="size-3 shrink-0 opacity-75" />
+            <span className="truncate">
+              {card.baseBranch !== null ? (
+                <T>
+                  <Var>{card.branch}</Var> · from <Var>{card.baseBranch}</Var>
+                </T>
+              ) : (
+                card.branch
+              )}
+            </span>
+          </span>
+          {isReviewWithBranch && !isOverlay && !isExiting ? (
+            <CardDiffStats environmentId={environmentId} cardId={card.id} />
+          ) : null}
+        </div>
+      ) : null}
+
+      {!isOverlay &&
+      !isExiting &&
+      (showOpenDiff ||
+        showMerge ||
+        showSendBackToResolve ||
+        showSendBack ||
+        showRetry ||
+        showRemoveWorktree) ? (
+        <div
+          onPointerDown={(event) => event.stopPropagation()}
+          className="flex flex-wrap items-center gap-1.5 pt-0.5"
+        >
+          {showSendBackToResolve ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="destructive"
+              data-testid="project-board-card-send-back-resolve"
+              onClick={() => onSendBackToResolve(card)}
+            >
+              <Undo2Icon aria-hidden />
+              <T>Send back to resolve</T>
+            </Button>
+          ) : null}
+          {showMerge && !showSendBackToResolve ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="default"
+              data-testid="project-board-card-merge"
+              onClick={() => onMergeCard(card)}
+            >
+              <PullRequestGlyph.merged aria-hidden />
+              <T context="board card action, merge branch">Merge</T>
+            </Button>
+          ) : null}
+          {showOpenDiff ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-testid="project-board-card-open-diff"
+              onClick={handleOpenDiff}
+            >
+              <FileDiffIcon aria-hidden />
+              <T>Open diff</T>
+            </Button>
+          ) : null}
+          {showSendBack ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-testid="project-board-card-send-back"
+              onClick={() => onSendBackCard(card)}
+            >
+              <Undo2Icon aria-hidden />
+              <T>Send back</T>
+            </Button>
+          ) : null}
+          {showRetry ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-testid="project-board-card-retry"
+              onClick={() => onRetryCard(card)}
+            >
+              <RotateCcwIcon aria-hidden />
+              <T>Retry</T>
+            </Button>
+          ) : null}
+          {showRemoveWorktree ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-testid="project-board-card-remove-worktree"
+              onClick={() => onRemoveWorktree(card)}
+            >
+              <FolderMinusIcon aria-hidden />
+              <T>Remove worktree</T>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {card.threadId !== null && (linkedThread !== null || card.launchState !== "failed") ? (
         <div>
           {linkedThread !== null ? (
             <button
