@@ -31,6 +31,7 @@ import {
   openProjectBoardBlockers,
   PROJECT_BOARD_COLUMNS,
   PROJECT_BOARD_SEND_BACK_MESSAGE_MAX_LENGTH,
+  projectBoardCardAgentStatus,
   ProjectBoardCardId,
   type EnvironmentId,
   type ProjectBoardCard,
@@ -48,6 +49,7 @@ import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   ArchiveIcon,
   ChevronDownIcon,
+  CircleHelpIcon,
   ClipboardCopyIcon,
   FilterIcon,
   MoreHorizontalIcon,
@@ -68,6 +70,7 @@ import {
   type RefObject,
 } from "react";
 
+import { ProviderInstanceIcon } from "~/components/chat/ProviderInstanceIcon";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { resolveSidebarRowStatus } from "~/components/Sidebar.logic";
 import type { SidebarProviderEntry } from "~/components/sidebar/SidebarThreadRow";
@@ -99,6 +102,9 @@ import {
   MenuItem,
   MenuPopup,
   MenuSeparator,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
   MenuTrigger,
 } from "~/components/ui/menu";
 import { ScrollArea } from "~/components/ui/scroll-area";
@@ -111,7 +117,11 @@ import { cn } from "~/lib/utils";
 import { projectBoardEnvironment } from "~/state/projectBoard";
 import { useAtomCommand } from "~/state/use-atom-command";
 import type { Project } from "~/types";
-import { computeQueueRanksByCardId } from "./boardPreferences";
+import {
+  boardThreadActivity,
+  computeQueueRanksByCardId,
+  isBoardLinkedThreadReadyToReview,
+} from "./boardPreferences";
 import { BOARD_COLUMN_LABELS, BOARD_PRIORITY_LABELS } from "./boardColumns";
 import type { ProjectBoardCardDraft } from "./ProjectBoardCardDialog";
 import {
@@ -658,8 +668,8 @@ export function BoardCopyMarkdownButton(props: { readonly onClick: () => void })
     <SharedTooltipTrigger
       render={
         <Button
-          size="icon-xs"
-          variant="outline"
+          size="icon-sm"
+          variant="ghost-muted"
           aria-label={label}
           data-testid="project-board-copy-markdown"
           onClick={props.onClick}
@@ -708,8 +718,8 @@ export function BoardSearchInput(props: {
           <SharedTooltipTrigger
             render={
               <Button
-                size="icon-xs"
-                variant="outline"
+                size="icon-sm"
+                variant="ghost-muted"
                 aria-label={gt`Search cards`}
                 data-testid="project-board-search-trigger"
                 onClick={handleExpand}
@@ -723,8 +733,8 @@ export function BoardSearchInput(props: {
       ) : null}
       <div
         className={cn(
-          "relative items-center rounded-md border border-input bg-background text-xs focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring",
-          showExpanded ? "flex w-44" : "hidden sm:flex sm:w-44",
+          "relative items-center rounded-lg border border-input bg-background text-xs transition-colors duration-150 ease-out focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring motion-reduce:transition-none",
+          showExpanded ? "flex w-28 sm:w-36" : "hidden sm:flex sm:w-36",
         )}
       >
         <SearchIcon
@@ -743,7 +753,7 @@ export function BoardSearchInput(props: {
           placeholder={gt`Search cards`}
           aria-label={gt`Search cards`}
           data-testid="project-board-search-input"
-          className="h-6 min-w-0 flex-1 bg-transparent px-1.5 text-xs text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+          className="h-7 min-w-0 flex-1 bg-transparent px-1.5 text-xs text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
         />
         <span className="flex size-6 shrink-0 items-center justify-center">
           {value.length > 0 ? (
@@ -1004,7 +1014,7 @@ export function BoardWaitingForInputBadge(props: {
       render={
         <Button
           type="button"
-          size="xs"
+          size="sm"
           variant={active ? "secondary" : "outline"}
           aria-pressed={active}
           aria-label={ariaLabel}
@@ -1014,7 +1024,11 @@ export function BoardWaitingForInputBadge(props: {
       }
       label={refs}
     >
-      <span className="tabular-nums">?{cards.length}</span>
+      <CircleHelpIcon aria-hidden className="size-3.5 shrink-0" />
+      <span className="tabular-nums">
+        <span className="sr-only">?</span>
+        {cards.length}
+      </span>
     </SharedTooltipTrigger>
   );
 }
@@ -1104,13 +1118,18 @@ export function BoardMultiSelectFilter(props: {
         render={
           <MenuTrigger
             render={
-              <Button size="xs" variant="outline" aria-label={label} data-testid={testId}>
+              <Button
+                size="sm"
+                variant={activeCount > 0 ? "secondary" : "ghost-muted"}
+                aria-label={label}
+                data-testid={testId}
+              >
                 {icon === "project" ? (
                   <FilterIcon aria-hidden className="size-3.5" />
                 ) : (
                   <TagIcon aria-hidden className="size-3.5" />
                 )}
-                <span className="hidden sm:inline">{label}</span>
+                <span className="hidden lg:inline">{label}</span>
                 {activeCount > 0 ? (
                   <Badge variant="secondary" size="sm">
                     {activeCount}
@@ -1146,6 +1165,62 @@ export function BoardMultiSelectFilter(props: {
         ) : null}
       </MenuPopup>
     </Menu>
+  );
+}
+
+export function BoardFilterMenuSub(props: {
+  readonly icon: "project" | "label";
+  readonly label: string;
+  readonly options: ReadonlyArray<BoardFilterOption>;
+  readonly selectedIds: ReadonlyArray<string>;
+  readonly onToggle: (id: string) => void;
+  readonly onClear: () => void;
+  readonly testId?: string;
+}) {
+  const { icon, label, options, selectedIds, onToggle, onClear, testId } = props;
+  if (options.length === 0) return null;
+  const selectedSet = new Set(selectedIds);
+  const activeCount = options.filter((option) => selectedSet.has(option.id)).length;
+
+  return (
+    <MenuSub>
+      <MenuSubTrigger data-testid={testId}>
+        {icon === "project" ? (
+          <FilterIcon aria-hidden className="size-3.5" />
+        ) : (
+          <TagIcon aria-hidden className="size-3.5" />
+        )}
+        <span>{label}</span>
+        {activeCount > 0 ? (
+          <Badge variant="secondary" size="sm">
+            {activeCount}
+          </Badge>
+        ) : null}
+      </MenuSubTrigger>
+      <MenuSubPopup>
+        {options.map((option) => (
+          <MenuCheckboxItem
+            key={option.id}
+            checked={selectedSet.has(option.id)}
+            closeOnClick={false}
+            onCheckedChange={() => onToggle(option.id)}
+          >
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              {option.icon}
+              <span className="truncate">{option.label}</span>
+            </span>
+          </MenuCheckboxItem>
+        ))}
+        {activeCount > 0 ? (
+          <>
+            <MenuSeparator />
+            <MenuItem onClick={onClear}>
+              <T>Clear filters</T>
+            </MenuItem>
+          </>
+        ) : null}
+      </MenuSubPopup>
+    </MenuSub>
   );
 }
 
@@ -1330,6 +1405,8 @@ function ProjectBoardColumnSection(props: {
       ) => Promise<boolean>)
     | undefined;
   readonly onEdit: (card: ProjectBoardCard) => void;
+  readonly onSelect?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly selectedCardId?: ProjectBoardCardId | null | undefined;
   readonly onMove: (card: ProjectBoardCard, column: ProjectBoardColumn) => void;
   readonly onDelete: (card: ProjectBoardCard) => void;
   readonly onArchive?: ((card: ProjectBoardCard) => void) | undefined;
@@ -1392,6 +1469,8 @@ function ProjectBoardColumnSection(props: {
     onCreate,
     onQuickAdd,
     onEdit,
+    onSelect,
+    selectedCardId = null,
     onMove,
     onDelete,
     onArchive,
@@ -1476,6 +1555,8 @@ function ProjectBoardColumnSection(props: {
         canDelete={canDelete}
         canArchive={canArchive}
         onEdit={onEdit}
+        onSelect={onSelect}
+        isSelected={selectedCardId === card.id}
         onMove={onMove}
         onDelete={onDelete}
         onArchive={onArchive}
@@ -1552,7 +1633,7 @@ function ProjectBoardColumnSection(props: {
       data-testid={`project-board-column-${column}`}
       data-board-column={column}
       className={cn(
-        "flex min-h-0 min-w-0 flex-col rounded-2xl border border-border/70 bg-muted/50 transition-colors dark:bg-white/[0.025]",
+        "flex min-h-0 min-w-0 flex-col rounded-2xl border border-border/70 [--column-bg:color-mix(in_srgb,var(--muted)_50%,var(--background))] dark:[--column-bg:color-mix(in_srgb,white_3%,var(--background))] bg-muted/50 transition-colors dark:bg-white/[0.025]",
         isOver && "border-ring/60 bg-muted/70 dark:bg-white/[0.04]",
       )}
     >
@@ -1772,6 +1853,105 @@ function ProjectBoardColumnSection(props: {
   );
 }
 
+const MAX_COLUMN_AVATARS = 4;
+
+function collectColumnProviders(input: {
+  readonly column: ProjectBoardColumn;
+  readonly cards: ReadonlyArray<ProjectBoardCard>;
+  readonly threadsById: ReadonlyMap<ThreadId, ProjectBoardLinkedThread>;
+  readonly providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry> | undefined;
+}): ReadonlyArray<SidebarProviderEntry> {
+  const { column, cards, threadsById, providerEntryByInstanceId } = input;
+  if (providerEntryByInstanceId === undefined || (column !== "building" && column !== "review")) {
+    return [];
+  }
+  const seen = new Map<string, SidebarProviderEntry>();
+  for (const card of cards) {
+    if (card.threadId === null) continue;
+    const liveShell = threadsById.get(card.threadId)?.shell ?? null;
+    if (liveShell === null) continue;
+    const activity = boardThreadActivity(liveShell);
+    const agentStatus = projectBoardCardAgentStatus(card, activity);
+    if (column === "building") {
+      const rowStatus = resolveSidebarRowStatus(liveShell);
+      const isRunning =
+        agentStatus === "running" ||
+        agentStatus === "starting" ||
+        rowStatus === "preparing" ||
+        rowStatus === "working";
+      if (!isRunning) continue;
+    } else {
+      const isWaiting =
+        agentStatus === "needs-input" || isBoardLinkedThreadReadyToReview(card, liveShell);
+      if (!isWaiting) continue;
+    }
+    const runtimeInstanceId = liveShell.runtime?.providerInstanceId;
+    const entry =
+      (runtimeInstanceId !== undefined
+        ? providerEntryByInstanceId.get(runtimeInstanceId)
+        : undefined) ?? providerEntryByInstanceId.get(liveShell.modelSelection.instanceId);
+    if (entry !== undefined && !seen.has(entry.instanceId)) {
+      seen.set(entry.instanceId, entry);
+    }
+  }
+  return [...seen.values()];
+}
+
+function ColumnProviderAvatarStack(props: {
+  readonly column: "building" | "review";
+  readonly providers: ReadonlyArray<SidebarProviderEntry>;
+}) {
+  const { column, providers } = props;
+  if (providers.length === 0) return null;
+  const visible = providers.slice(0, MAX_COLUMN_AVATARS);
+  const overflow = providers.length - visible.length;
+  return (
+    <div
+      data-testid={`project-board-column-avatars-${column}`}
+      className="flex min-w-0 shrink items-center gap-1.5"
+    >
+      <div className="flex shrink-0 items-center -space-x-1.5">
+        {visible.map((entry) => (
+          <SharedTooltipTrigger
+            key={entry.instanceId}
+            render={
+              <span
+                data-testid="project-board-column-avatar"
+                className="inline-flex size-6 items-center justify-center rounded-full bg-card ring-2 ring-(--column-bg)"
+              />
+            }
+            label={entry.displayName}
+          >
+            <ProviderInstanceIcon
+              driverKind={entry.driverKind}
+              displayName={entry.displayName}
+              accentColor={entry.accentColor}
+              acpRegistryAgentId={entry.acpRegistryAgentId}
+              acpRegistryIconUrl={entry.acpRegistryIconUrl}
+              size="compact"
+            />
+          </SharedTooltipTrigger>
+        ))}
+        {overflow > 0 ? (
+          <span
+            data-testid="project-board-column-avatar-overflow"
+            className="inline-flex size-6 items-center justify-center rounded-full bg-muted text-2xs font-medium text-muted-foreground ring-2 ring-(--column-bg) tabular-nums"
+          >
+            +{overflow}
+          </span>
+        ) : null}
+      </div>
+      <span className="truncate text-xs text-muted-foreground">
+        {column === "building" ? (
+          <T context="board column header label for running agent avatars">Builders</T>
+        ) : (
+          <T context="board column header label for review waiting agent avatars">Waiting</T>
+        )}
+      </span>
+    </div>
+  );
+}
+
 const BOARD_KEYBOARD_CODES = {
   start: ["Space"],
   cancel: ["Escape"],
@@ -1816,6 +1996,8 @@ export function ProjectBoardColumnsView(props: {
       ) => Promise<boolean>)
     | undefined;
   readonly onEdit: (card: ProjectBoardCard) => void;
+  readonly onSelect?: ((card: ProjectBoardCard) => void) | undefined;
+  readonly selectedCardId?: ProjectBoardCardId | null | undefined;
   readonly onMove: (card: ProjectBoardCard, column: ProjectBoardColumn) => void;
   readonly onDropCard: (
     card: ProjectBoardCard,
@@ -1874,6 +2056,8 @@ export function ProjectBoardColumnsView(props: {
     onCreate,
     onQuickAdd,
     onEdit,
+    onSelect,
+    selectedCardId = null,
     onMove,
     onDropCard,
     onDelete,
@@ -1995,11 +2179,15 @@ export function ProjectBoardColumnsView(props: {
     if (!cardId) return;
 
     if (event.key === "Enter") {
-      if (!canEdit) return;
+      if (onSelect === undefined && !canEdit) return;
       const card = displayCards.find((item) => item.id === cardId);
       if (card === undefined) return;
       event.preventDefault();
-      onEdit(card);
+      if (onSelect !== undefined) {
+        onSelect(card);
+      } else {
+        onEdit(card);
+      }
       return;
     }
 
@@ -2195,12 +2383,26 @@ export function ProjectBoardColumnsView(props: {
             (total, card) => total + (isProjectBoardCardArchived(card) ? 0 : 1),
             0,
           );
+          const columnProviders =
+            column === "building" || column === "review"
+              ? collectColumnProviders({
+                  column,
+                  cards: columnCards,
+                  threadsById,
+                  providerEntryByInstanceId,
+                })
+              : [];
+          const headerAccessory =
+            (column === "building" || column === "review") && columnProviders.length > 0 ? (
+              <ColumnProviderAvatarStack column={column} providers={columnProviders} />
+            ) : undefined;
           return (
             <ProjectBoardColumnSection
               key={column}
               environmentId={environmentId}
               column={column}
               columnLabel={m(BOARD_COLUMN_LABELS[column])}
+              headerAccessory={headerAccessory}
               cards={columnCards}
               allCardsById={allCardsById}
               milestones={column === "todo" ? milestones : undefined}
@@ -2232,6 +2434,8 @@ export function ProjectBoardColumnsView(props: {
               onCreate={onCreate}
               onQuickAdd={onQuickAdd}
               onEdit={onEdit}
+              onSelect={onSelect}
+              selectedCardId={selectedCardId}
               onMove={onMove}
               onDelete={onDelete}
               onArchive={onArchive}

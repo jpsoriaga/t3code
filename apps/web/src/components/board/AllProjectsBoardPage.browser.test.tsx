@@ -352,4 +352,31 @@ describe("AllProjectsBoardPage", () => {
     await screen.getByRole("button", { name: "Add your first card" }).click();
     await expect.element(page.getByRole("dialog")).toBeVisible();
   });
+
+  it("opens the side panel when clicking a card and closes on Escape", async () => {
+    await page.viewport(1280, 800);
+    using fixture = setup([makeCard("a", "Alpha UI", PROJECT_A, "todo", ["Frontend"])]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <AllProjectsBoardPage environmentId={ENVIRONMENT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}` },
+    );
+
+    await screen.getByText("Alpha UI").click();
+    const panel = page.getByTestId("board-card-side-panel");
+    await expect.element(panel).toBeVisible();
+    await expect
+      .element(panel.getByTestId("board-card-side-panel-title"))
+      .toHaveTextContent("Alpha UI");
+    expect(
+      screen.container.querySelector('[data-card-id="a"]')?.getAttribute("data-selected"),
+    ).toBe("true");
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(panel).not.toBeInTheDocument();
+  });
 });

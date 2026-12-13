@@ -1,3 +1,4 @@
+import appCss from "../../index.css?inline";
 import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type {
@@ -1147,7 +1148,7 @@ describe("ProjectBoardPage", () => {
     writeText.mockRestore();
   });
 
-  it("moves focus between cards with arrow keys and opens edit dialog on Enter", async () => {
+  it("moves focus between cards with arrow keys and opens the side panel on Enter", async () => {
     using fixture = setup([
       makeCard("a", "First todo", "todo", 1),
       makeCard("b", "Second todo", "todo", 2),
@@ -1175,13 +1176,22 @@ describe("ProjectBoardPage", () => {
     expect(document.activeElement).toBe(cardC);
 
     await userEvent.keyboard("{Enter}");
-    const dialog = page.getByRole("dialog");
-    await expect.element(dialog).toBeVisible();
-    await expect.element(dialog.getByLabelText("Title")).toHaveValue("First doing");
+    const panel = page.getByTestId("board-card-side-panel");
+    await expect.element(panel).toBeVisible();
+    await expect
+      .element(panel.getByTestId("board-card-side-panel-title"))
+      .toHaveTextContent("First doing");
+    expect(cardC.dataset.selected).toBe("true");
   });
 
-  it("opens the edit dialog when clicking a card on the project board", async () => {
-    using fixture = setup([makeCard("a", "Clickable card", "todo", 1)]);
+  it("opens the side panel with isSelected when clicking a card and closes it on Escape or X", async () => {
+    await page.viewport(1280, 800);
+    using fixture = setup([
+      makeCard("a", "Clickable card", "todo", 1, {
+        notes: "Some **markdown** notes",
+        prompt: "Implement feature",
+      }),
+    ]);
 
     await using screen = await render(
       <RegistryContext.Provider value={fixture.registry}>
@@ -1193,12 +1203,29 @@ describe("ProjectBoardPage", () => {
     );
 
     await screen.getByText("Clickable card").click();
-    const dialog = page.getByRole("dialog");
-    await expect.element(dialog).toBeVisible();
-    await expect.element(dialog.getByLabelText("Title")).toHaveValue("Clickable card");
+    const panel = page.getByTestId("board-card-side-panel");
+    await expect.element(panel).toBeVisible();
+    await expect
+      .element(panel.getByTestId("board-card-side-panel-title"))
+      .toHaveTextContent("Clickable card");
+    expect(
+      screen.container.querySelector('[data-card-id="a"]')?.getAttribute("data-selected"),
+    ).toBe("true");
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(panel).not.toBeInTheDocument();
+    expect(
+      screen.container.querySelector('[data-card-id="a"]')?.getAttribute("data-selected"),
+    ).toBeNull();
+
+    await screen.getByText("Clickable card").click();
+    await expect.element(panel).toBeVisible();
+    await page.getByTestId("board-card-side-panel-close").click();
+    await expect.element(panel).not.toBeInTheDocument();
   });
 
-  it("shows card refs on cards and in the edit dialog header", async () => {
+  it("shows card refs on cards, in the side panel, and in the edit dialog header", async () => {
+    await page.viewport(1280, 800);
     using fixture = setup([
       makeCard("a", "Build login", "todo", 1, { refPrefix: "T3", refNumber: 12 }),
     ]);
@@ -1216,8 +1243,118 @@ describe("ProjectBoardPage", () => {
     await expect.element(cardRef).toHaveTextContent("T3-12");
 
     await screen.getByText("Build login").click();
+    await expect.element(page.getByTestId("board-card-side-panel-ref")).toHaveTextContent("T3-12");
+
+    await page.getByTestId("board-card-side-panel-edit").click();
     const dialogRef = page.getByTestId("project-board-card-dialog-ref");
     await expect.element(dialogRef).toHaveTextContent("T3-12");
+  });
+
+  it("opens the new-card dialog from the header + button and milestones dialog from New milestone", async () => {
+    await page.viewport(1280, 800);
+    using fixture = setup([makeCard("a", "Existing", "todo", 1)]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    await screen.getByTestId("project-board-add-card").click();
+    const createHeading = page.getByRole("heading", { name: "Add card to To do" });
+    await expect.element(createHeading).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(createHeading).not.toBeInTheDocument();
+
+    await screen.getByTestId("project-board-new-milestone").click();
+    await expect.element(page.getByTestId("project-board-milestone-create-input")).toBeVisible();
+  });
+
+  it("renders Building and Review header provider avatar stacks with overflow count", async () => {
+    await page.viewport(1280, 800);
+    const providerIds = ["p1", "p2", "p3", "p4", "p5"].map((id) => ProviderInstanceId.make(id));
+    const providerEntries = new Map<string, SidebarProviderEntry>(
+      providerIds.map((instanceId, index) => [
+        instanceId,
+        {
+          instanceId,
+          driverKind: ProviderDriverKind.make(index % 2 === 0 ? "claudeAgent" : "codex"),
+          displayName: `Agent ${index + 1}`,
+          models: [{ slug: "model-1", name: "Model 1", shortName: "Model 1" }],
+        } as unknown as SidebarProviderEntry,
+      ]),
+    );
+    const buildingCards = providerIds.map((_, index) =>
+      makeCard(`b-${index}`, `Building ${index}`, "building", index + 1, {
+        threadId: threadId(`tb-${index}`),
+      }),
+    );
+    const buildingThreads = providerIds.map((instanceId, index) => ({
+      ...makeThreadShell(`tb-${index}`, `Build thread ${index}`, { runtimeStatus: "running" }),
+      providerInstanceId: instanceId,
+      modelSelection: {
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId,
+        model: "model-1",
+      },
+      runtime: { providerInstanceId: instanceId, status: "running" },
+    })) as unknown as EnvironmentThreadShell[];
+    const reviewThread = {
+      ...makeThreadShell("tr-1", "Review thread", {
+        runtimeStatus: "idle",
+        latestRunCompletedAt: "2026-01-01T11:00:00.000Z",
+      }),
+      providerInstanceId: providerIds[0]!,
+      modelSelection: {
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId: providerIds[0]!,
+        model: "model-1",
+      },
+      runtime: { providerInstanceId: providerIds[0]!, status: "idle" },
+    } as unknown as EnvironmentThreadShell;
+
+    using fixture = setup(
+      [
+        ...buildingCards,
+        makeCard("r-1", "Review ready", "review", 1, {
+          threadId: threadId("tr-1"),
+          threadLinkedAt: "2026-01-01T10:00:00.000Z",
+        }),
+      ],
+      {
+        liveThreads: [...buildingThreads, reviewThread],
+        providerEntries,
+      },
+    );
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    const buildingAvatars = screen.getByTestId("project-board-column-avatars-building");
+    await expect.element(buildingAvatars).toBeVisible();
+    await expect.element(buildingAvatars.getByText("Builders")).toBeVisible();
+    expect(
+      buildingAvatars.element().querySelectorAll('[data-testid="project-board-column-avatar"]'),
+    ).toHaveLength(4);
+    await expect
+      .element(buildingAvatars.getByTestId("project-board-column-avatar-overflow"))
+      .toHaveTextContent("+1");
+
+    const reviewAvatars = screen.getByTestId("project-board-column-avatars-review");
+    await expect.element(reviewAvatars).toBeVisible();
+    await expect.element(reviewAvatars.getByText("Waiting")).toBeVisible();
+    expect(
+      reviewAvatars.element().querySelectorAll('[data-testid="project-board-column-avatar"]'),
+    ).toHaveLength(1);
   });
 
   it("groups Todo cards under collapsible milestone headers and shows milestone chips in other columns", async () => {
@@ -1680,5 +1817,123 @@ describe("ProjectBoardPage", () => {
     ).toBe("No changes");
 
     mockState.cardDiffStats = null;
+  });
+
+  it("shows Blocked pill in the side panel header and scrolls the selected card into view", async () => {
+    await page.viewport(1280, 800);
+    const scrollSpy = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+    using fixture = setup([
+      makeCard("blocker", "Auth backend", "review", 1, { refPrefix: "T3", refNumber: 45 }),
+      makeCard("blocked", "Login UI", "todo", 1, {
+        refPrefix: "T3",
+        refNumber: 12,
+        blockedBy: [cardId("blocker")],
+      }),
+    ]);
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    await screen.getByText("Login UI").click();
+    await expect
+      .element(page.getByTestId("board-card-side-panel-blocked-badge"))
+      .toHaveTextContent("Blocked by T3-45 · Review");
+    await vi.waitFor(() => {
+      expect(scrollSpy).toHaveBeenCalledWith({
+        block: "nearest",
+        inline: "nearest",
+        behavior: "instant",
+      });
+    });
+    scrollSpy.mockRestore();
+  });
+
+  it("keeps the breadcrumb project name readable and mobile sheet header unobstructed at 390px", async () => {
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+
+    await page.viewport(390, 844);
+    const waitThreadId = ThreadId.make("thread-wait-390");
+    using fixture = setup(
+      [
+        makeCard("a", "Mobile layout task", "todo", 1, {
+          refPrefix: "DA",
+          refNumber: 5,
+          labels: ["UI"],
+        }),
+        makeCard("w1", "Waiting task", "building", 2, {
+          refPrefix: "DA",
+          refNumber: 6,
+          threadId: waitThreadId,
+        }),
+      ],
+      {
+        liveThreads: [
+          {
+            id: waitThreadId,
+            projectId: PROJECT_ID,
+            title: "Waiting thread",
+            archivedAt: null,
+            modelSelection: { instanceId: "claude-1", model: "claude-opus-5-5" },
+            hasPendingApprovals: true,
+            hasPendingUserInput: false,
+            latestRun: { runId: "r1", status: "waiting", completedAt: null },
+            source: {
+              status: "waiting",
+              activeRunId: "r1",
+              pendingRuntimeRequest: { blocking: true },
+              latestRunCompletedAt: null,
+            },
+          } as unknown as EnvironmentThreadShell,
+        ],
+      },
+    );
+
+    await using screen = await render(
+      <RegistryContext.Provider value={fixture.registry}>
+        <SidebarProvider>
+          <ProjectBoardPage environmentId={ENVIRONMENT_ID} projectId={PROJECT_ID} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+      { router: `/board/${ENVIRONMENT_ID}/${PROJECT_ID}` },
+    );
+
+    const breadcrumbName = screen.getByTestId("project-board-breadcrumb-name");
+    await expect.element(breadcrumbName).toBeVisible();
+    expect(breadcrumbName.element().getBoundingClientRect().width).toBeGreaterThan(60);
+
+    await expect.element(screen.getByTestId("project-board-search-trigger")).toBeVisible();
+    await expect.element(screen.getByTestId("project-board-project-menu")).toBeVisible();
+    await expect.element(screen.getByTestId("project-board-waiting-input-badge")).toBeVisible();
+    await expect.element(screen.getByTestId("project-board-add-card")).toBeVisible();
+    await expect.element(screen.getByTestId("project-board-copy-markdown")).not.toBeVisible();
+    await expect.element(screen.getByTestId("project-board-label-filter")).not.toBeVisible();
+    await expect.element(screen.getByTestId("project-board-new-milestone")).not.toBeVisible();
+
+    await screen.getByTestId("project-board-project-menu").click();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Copy board as Markdown" }))
+      .toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Labels" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Milestones…" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+
+    await screen.getByText("Mobile layout task").click();
+    const panelRef = page.getByTestId("board-card-side-panel-ref");
+    await expect.element(panelRef).toBeVisible();
+    expect(panelRef.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(56);
+
+    const closeButton = page.getByTestId("board-card-side-panel-close");
+    await expect.element(closeButton).toBeVisible();
+    expect(closeButton.element().getBoundingClientRect().right).toBeLessThanOrEqual(390);
   });
 });

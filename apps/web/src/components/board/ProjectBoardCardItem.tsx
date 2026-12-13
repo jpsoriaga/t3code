@@ -191,6 +191,7 @@ interface ProjectBoardCardItemProps {
   readonly canDelete: boolean;
   readonly canArchive?: boolean | undefined;
   readonly onEdit: (card: ProjectBoardCard) => void;
+  readonly onSelect?: ((card: ProjectBoardCard) => void) | undefined;
   readonly onMove: (card: ProjectBoardCard, column: ProjectBoardColumn) => void;
   readonly onDelete: (card: ProjectBoardCard) => void;
   readonly onArchive?: ((card: ProjectBoardCard) => void) | undefined;
@@ -256,6 +257,7 @@ function ProjectBoardCardSurface(
     canDelete,
     canArchive = false,
     onEdit,
+    onSelect,
     onMove,
     onDelete,
     onArchive,
@@ -426,12 +428,17 @@ function ProjectBoardCardSurface(
   }
 
   function handleCardClick(event: MouseEvent<HTMLElement>) {
-    if (!openOnClick || !canEdit || isOverlay) return;
+    if (!openOnClick || isOverlay) return;
+    if (onSelect === undefined && !canEdit) return;
     const target = event.target;
     if (target instanceof Element && target.closest("button, a, [role='menuitem']")) {
       return;
     }
-    onEdit(card);
+    if (onSelect !== undefined) {
+      onSelect(card);
+    } else {
+      onEdit(card);
+    }
   }
 
   return (
@@ -467,7 +474,11 @@ function ProjectBoardCardSurface(
           "transition-[transform,box-shadow,border-color] duration-150 ease-out hover:-translate-y-0.5 hover:shadow-md/10 motion-reduce:transition-none motion-reduce:hover:translate-y-0",
         !isOverlay && !isDragging && !isExiting && !isSelected && "hover:border-border",
         !isExiting && canMove && "cursor-grab touch-none active:cursor-grabbing",
-        !isExiting && !canMove && openOnClick && canEdit && "cursor-pointer",
+        !isExiting &&
+          !canMove &&
+          openOnClick &&
+          (onSelect !== undefined || canEdit) &&
+          "cursor-pointer",
         isDragging && "opacity-40",
         isOverlay && "rotate-1 cursor-grabbing border-ring/60 shadow-lg ring-1 ring-ring/40",
       )}

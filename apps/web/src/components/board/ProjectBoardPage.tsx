@@ -15,30 +15,30 @@ import {
   isProjectBoardThreadWaitingForInput,
   openProjectBoardBlockers,
   PROJECT_BOARD_DEFAULT_CONCURRENCY_LIMIT,
+  ProjectBoardCardId,
   PROVIDER_DISPLAY_NAMES,
   ProjectId,
   type ProjectBoardCard,
-  type ProjectBoardCardId,
   type ProjectBoardColumn,
   type ProjectBoardMilestone,
   type ProjectBoardMilestoneId,
   type ThreadId,
 } from "@t3tools/contracts";
 import { resolveProjectBoardStartModelSelection } from "@t3tools/shared/usageLimits";
-import { Link } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { T, useGT, Var } from "gt-react";
 import {
   CircleAlertIcon,
+  ClipboardCopyIcon,
   FlagIcon,
   GaugeIcon,
   HashIcon,
   KanbanIcon,
-  LayoutGridIcon,
   MoreHorizontalIcon,
   PlusIcon,
   SearchIcon,
+  SquarePlusIcon,
 } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -61,12 +61,13 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "~/components/ui/empty";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { toastManager } from "~/components/ui/toast";
 import { isElectron } from "~/env";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { resolveShortcutCommand } from "~/keybindings";
 import { useArchivedThreadSnapshots } from "~/lib/archivedThreadsState";
 import { isEditableFocused } from "~/lib/editableFocus";
@@ -82,12 +83,14 @@ import { projectBoardEnvironment } from "~/state/projectBoard";
 import { useEnvironmentQuery } from "~/state/query";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { BoardCardSidePanel } from "./BoardCardSidePanel";
 import { ProjectBoardCardDialog, type ProjectBoardCardDraft } from "./ProjectBoardCardDialog";
 import type { ProjectBoardLinkedThread } from "./ProjectBoardCardItem";
 import { registerActiveBoardCopyHandler } from "./boardActionBus";
 import {
   boardAllProjectsLastProjectStorageKey,
   boardThreadActivity,
+  computeQueueRanksByCardId,
   isBoardLinkedThreadReadyToReview,
 } from "./boardPreferences";
 import {
@@ -97,6 +100,7 @@ import {
 } from "./ProjectBoardSettingsDialogs";
 import {
   BoardCopyMarkdownButton,
+  BoardFilterMenuSub,
   BoardMultiSelectFilter,
   BoardReadyToReviewBadge,
   BoardSearchInput,
@@ -132,6 +136,8 @@ export function ProjectBoardPage(props: {
   readonly projectId: string;
   readonly openNewCard?: boolean;
   readonly onConsumedOpenNewCard?: () => void;
+  readonly selectedCardId?: string | null;
+  readonly onSelectCardId?: (cardId: ProjectBoardCardId | null) => void | Promise<unknown>;
 }) {
   const gt = useGT();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -197,6 +203,37 @@ export function ProjectBoardPage(props: {
   const allCardsById = new Map<ProjectBoardCardId, ProjectBoardCard>(
     committedCards.map((card) => [card.id, card]),
   );
+  const queueRankByCardId = computeQueueRanksByCardId(allCardsById.values());
+
+  const [localSelectedCardId, setLocalSelectedCardId] = useState<ProjectBoardCardId | null>(null);
+  const boardColumnsAreaRef = useRef<HTMLDivElement | null>(null);
+  const isCompactHeader = useMediaQuery("max-sm");
+  const controlledSelection = props.onSelectCardId !== undefined;
+  const activeSelectedCardId = controlledSelection
+    ? props.selectedCardId !== null && props.selectedCardId !== undefined
+      ? ProjectBoardCardId.make(props.selectedCardId)
+      : null
+    : localSelectedCardId;
+  function selectCardId(cardId: ProjectBoardCardId | null) {
+    const pending = controlledSelection
+      ? props.onSelectCardId?.(cardId)
+      : setLocalSelectedCardId(cardId);
+    if (cardId === null) return;
+    void Promise.resolve(pending).then(() => {
+      requestAnimationFrame(() => {
+        const cardElement = boardColumnsAreaRef.current?.querySelector<HTMLElement>(
+          `[data-testid="project-board-card"][data-card-id="${CSS.escape(cardId)}"]`,
+        );
+        cardElement?.scrollIntoView({
+          block: "nearest",
+          inline: "nearest",
+          behavior: "instant",
+        });
+      });
+    });
+  }
+  const selectedCard =
+    activeSelectedCardId !== null ? (allCardsById.get(activeSelectedCardId) ?? null) : null;
 
   const [searchQuery, setSearchQuery] = useState("");
   const [filterWaitingForInput, setFilterWaitingForInput] = useState(false);
@@ -461,6 +498,12 @@ export function ProjectBoardPage(props: {
     ) {
       return;
     }
+    if (event.key === "Escape" && selectedCard !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      selectCardId(null);
+      return;
+    }
     const command = resolveShortcutCommand(event, keybindings, {
       context: { boardPageOpen: true },
     });
@@ -588,6 +631,9 @@ export function ProjectBoardPage(props: {
       });
       return;
     }
+    if (deletingCard.id === activeSelectedCardId) {
+      selectCardId(null);
+    }
     setDeletingCard(null);
   }
 
@@ -657,26 +703,22 @@ export function ProjectBoardPage(props: {
             ariaLabel={gt`Board breadcrumb`}
             className="min-w-0 flex-1 overflow-clip [overflow-clip-margin:2px]"
           >
-            <WorkspaceBreadcrumbItem className="shrink">
-              <span className="inline-flex min-w-0 items-center gap-2">
+            <WorkspaceBreadcrumbItem className="min-w-16 shrink">
+              <span className="inline-flex min-w-0 items-center gap-1.5 sm:gap-2">
                 {project ? <ProjectFavicon project={project} className="size-4 shrink-0" /> : null}
-                <span className="truncate">{projectName}</span>
+                <span data-testid="project-board-breadcrumb-name" className="min-w-0 truncate">
+                  {projectName}
+                </span>
               </span>
             </WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator />
-            <WorkspaceBreadcrumbItem current>
-              <h1 className="truncate">
+            <WorkspaceBreadcrumbItem current className="shrink-0">
+              <h1>
                 <T context="page title, project kanban board">Board</T>
               </h1>
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
           <div className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]">
-            <BoardWaitingForInputBadge
-              cards={waitingForInputCards}
-              active={waitingForInputActive}
-              onToggle={() => setFilterWaitingForInput((current) => !current)}
-            />
-            <BoardReadyToReviewBadge count={readyCount} />
             {committedCards.length > 0 ? (
               <BoardSearchInput
                 value={searchQuery}
@@ -684,61 +726,30 @@ export function ProjectBoardPage(props: {
                 inputRef={searchInputRef}
               />
             ) : null}
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  size="xs"
-                  variant="outline"
-                  aria-label={gt`All projects`}
-                  render={<Link to="/board/$environmentId" params={{ environmentId }} />}
+            <span className="hidden items-center gap-1.5 sm:inline-flex">
+              <BoardReadyToReviewBadge count={readyCount} />
+              {committedCards.length > 0 ? (
+                <BoardMultiSelectFilter
+                  icon="label"
+                  label={gt`Labels`}
+                  options={availableLabels.map((label) => ({ id: label, label }))}
+                  selectedIds={selectedLabels}
+                  onToggle={handleToggleLabelFilter}
+                  onClear={() => setStoredSelectedLabels([])}
+                  testId="project-board-label-filter"
                 />
-              }
-              label={gt`All projects`}
-            >
-              <LayoutGridIcon aria-hidden />
-              <span className="hidden sm:inline">
-                <T>All projects</T>
-              </span>
-            </SharedTooltipTrigger>
-            {committedCards.length > 0 ? <BoardCopyMarkdownButton onClick={copyBoard} /> : null}
-            {committedCards.length > 0 ? (
-              <BoardMultiSelectFilter
-                icon="label"
-                label={gt`Labels`}
-                options={availableLabels.map((label) => ({ id: label, label }))}
-                selectedIds={selectedLabels}
-                onToggle={handleToggleLabelFilter}
-                onClear={() => setStoredSelectedLabels([])}
-                testId="project-board-label-filter"
-              />
-            ) : null}
-            {canCreate && committedCards.length > 0 ? (
-              <SharedTooltipTrigger
-                render={
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    aria-label={gt`Add card`}
-                    onClick={() => openCreateDialog("todo")}
-                  />
-                }
-                label={gt`Add card`}
-              >
-                <PlusIcon aria-hidden />
-                <span className="hidden sm:inline">
-                  <T>Add card</T>
-                </span>
-              </SharedTooltipTrigger>
-            ) : null}
-            {canManageProjectSettings ? (
+              ) : null}
+              {committedCards.length > 0 ? <BoardCopyMarkdownButton onClick={copyBoard} /> : null}
+            </span>
+            {canManageProjectSettings || (isCompactHeader && committedCards.length > 0) ? (
               <Menu>
                 <SharedTooltipTrigger
                   render={
                     <MenuTrigger
                       render={
                         <Button
-                          size="icon-xs"
-                          variant="outline"
+                          size="icon-sm"
+                          variant="ghost-muted"
                           aria-label={gt`Project board settings`}
                           data-testid="project-board-project-menu"
                         />
@@ -750,171 +761,273 @@ export function ProjectBoardPage(props: {
                   <MoreHorizontalIcon aria-hidden />
                 </SharedTooltipTrigger>
                 <MenuPopup align="end">
-                  <MenuItem
-                    data-testid="project-board-menu-prefix"
-                    onClick={() => {
-                      setPrefixDialogSession((count) => count + 1);
-                      setPrefixDialogOpen(true);
-                    }}
-                  >
-                    <HashIcon aria-hidden />
-                    <T>
-                      Card ID prefix (<Var>{projectCardPrefix}</Var>)…
-                    </T>
-                  </MenuItem>
-                  <MenuItem
-                    data-testid="project-board-menu-milestones"
-                    onClick={() => setMilestonesDialogOpen(true)}
-                  >
-                    <FlagIcon aria-hidden />
-                    <T>Milestones…</T>
-                  </MenuItem>
-                  <MenuItem
-                    data-testid="project-board-menu-concurrency"
-                    onClick={() => {
-                      setConcurrencyDialogSession((count) => count + 1);
-                      setConcurrencyDialogOpen(true);
-                    }}
-                  >
-                    <GaugeIcon aria-hidden />
-                    <T>
-                      Concurrency limit (<Var>{projectConcurrencyLimit}</Var>)…
-                    </T>
-                  </MenuItem>
+                  {isCompactHeader && committedCards.length > 0 ? (
+                    <>
+                      <BoardFilterMenuSub
+                        icon="label"
+                        label={gt`Labels`}
+                        options={availableLabels.map((label) => ({ id: label, label }))}
+                        selectedIds={selectedLabels}
+                        onToggle={handleToggleLabelFilter}
+                        onClear={() => setStoredSelectedLabels([])}
+                      />
+                      <MenuItem onClick={copyBoard}>
+                        <ClipboardCopyIcon aria-hidden />
+                        <T>Copy board as Markdown</T>
+                      </MenuItem>
+                      {canManageProjectSettings ? <MenuSeparator /> : null}
+                    </>
+                  ) : null}
+                  {canManageProjectSettings ? (
+                    <>
+                      <MenuItem
+                        data-testid="project-board-menu-prefix"
+                        onClick={() => {
+                          setPrefixDialogSession((count) => count + 1);
+                          setPrefixDialogOpen(true);
+                        }}
+                      >
+                        <HashIcon aria-hidden />
+                        <T>
+                          Card ID prefix (<Var>{projectCardPrefix}</Var>)…
+                        </T>
+                      </MenuItem>
+                      <MenuItem
+                        data-testid="project-board-menu-milestones"
+                        onClick={() => setMilestonesDialogOpen(true)}
+                      >
+                        <FlagIcon aria-hidden />
+                        <T>Milestones…</T>
+                      </MenuItem>
+                      <MenuItem
+                        data-testid="project-board-menu-concurrency"
+                        onClick={() => {
+                          setConcurrencyDialogSession((count) => count + 1);
+                          setConcurrencyDialogOpen(true);
+                        }}
+                      >
+                        <GaugeIcon aria-hidden />
+                        <T>
+                          Concurrency limit (<Var>{projectConcurrencyLimit}</Var>)…
+                        </T>
+                      </MenuItem>
+                    </>
+                  ) : null}
                 </MenuPopup>
               </Menu>
+            ) : null}
+            <BoardWaitingForInputBadge
+              cards={waitingForInputCards}
+              active={waitingForInputActive}
+              onToggle={() => setFilterWaitingForInput((current) => !current)}
+            />
+            {canCreate ? (
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="default"
+                    aria-label={gt`Add card`}
+                    data-testid="project-board-add-card"
+                    onClick={() => openCreateDialog("todo")}
+                  />
+                }
+                label={gt`Add card`}
+              >
+                <PlusIcon aria-hidden />
+              </SharedTooltipTrigger>
+            ) : null}
+            {canManageProjectSettings ? (
+              <span className="hidden sm:inline-flex">
+                <SharedTooltipTrigger
+                  render={
+                    <Button
+                      size="icon-sm"
+                      variant="outline"
+                      aria-label={gt`New milestone`}
+                      data-testid="project-board-new-milestone"
+                      onClick={() => setMilestonesDialogOpen(true)}
+                    />
+                  }
+                  label={gt`New milestone`}
+                >
+                  <SquarePlusIcon aria-hidden />
+                </SharedTooltipTrigger>
+              </span>
             ) : null}
           </div>
         </WorkspacePageHeader>
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:overflow-hidden">
-          {query.data === null && query.isPending ? (
-            <ProjectBoardSkeleton />
-          ) : query.data === null && query.error !== null ? (
-            <div className="flex flex-1 items-center justify-center p-6">
-              <Empty>
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <CircleAlertIcon aria-hidden />
-                  </EmptyMedia>
-                  <EmptyTitle>
-                    <T>Could not load board</T>
-                  </EmptyTitle>
-                  <EmptyDescription>{query.error}</EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
-                  <Button variant="outline" size="sm" onClick={query.refresh}>
-                    <T>Retry</T>
-                  </Button>
-                </EmptyContent>
-              </Empty>
-            </div>
-          ) : committedCards.length === 0 ? (
-            <div className="flex flex-1 items-center justify-center p-6">
-              <Empty>
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <KanbanIcon aria-hidden />
-                  </EmptyMedia>
-                  <EmptyTitle>
-                    <T>No cards yet</T>
-                  </EmptyTitle>
-                  <EmptyDescription>
-                    <T>Track pending work for this project.</T>
-                  </EmptyDescription>
-                </EmptyHeader>
-                {canCreate ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
+          <div
+            ref={boardColumnsAreaRef}
+            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto md:overflow-hidden"
+          >
+            {query.data === null && query.isPending ? (
+              <ProjectBoardSkeleton />
+            ) : query.data === null && query.error !== null ? (
+              <div className="flex flex-1 items-center justify-center p-6">
+                <Empty>
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <CircleAlertIcon aria-hidden />
+                    </EmptyMedia>
+                    <EmptyTitle>
+                      <T>Could not load board</T>
+                    </EmptyTitle>
+                    <EmptyDescription>{query.error}</EmptyDescription>
+                  </EmptyHeader>
                   <EmptyContent>
-                    <Button size="sm" onClick={() => openCreateDialog("todo")}>
-                      <PlusIcon aria-hidden />
-                      <T>Add card</T>
+                    <Button variant="outline" size="sm" onClick={query.refresh}>
+                      <T>Retry</T>
                     </Button>
                   </EmptyContent>
-                ) : null}
-              </Empty>
-            </div>
-          ) : trimmedSearch.length > 0 && visibleCards.length === 0 ? (
-            <div className="flex flex-1 items-center justify-center p-6">
-              <Empty data-testid="project-board-search-empty">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <SearchIcon aria-hidden />
-                  </EmptyMedia>
-                  <EmptyTitle>
-                    <T>No cards match</T>
-                  </EmptyTitle>
-                  <EmptyDescription>
-                    <T>
-                      No cards match &ldquo;<Var>{trimmedSearch}</Var>&rdquo;.
-                    </T>
-                  </EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
-                  <Button variant="outline" size="sm" onClick={() => setSearchQuery("")}>
-                    <T>Clear search</T>
-                  </Button>
-                </EmptyContent>
-              </Empty>
-            </div>
-          ) : (
-            <ProjectBoardColumnsView
-              environmentId={environmentId}
-              committedCards={visibleCards}
-              allCardsById={allCardsById}
-              milestones={projectMilestones}
-              milestonesById={milestonesById}
-              showEmptyMilestones
-              shakingCardId={shakingCardId}
-              onBlockedMove={notifyBlocked}
-              archivedDoneCount={archivedDoneCount}
-              showArchived={showArchived}
-              onToggleShowArchived={() => setShowArchived((current) => !current)}
-              onArchiveAllDone={() => setArchiveAllOpen(true)}
-              searchQuery={searchQuery}
-              threadsById={threadsById}
-              providerEntryByInstanceId={providerEntryByInstanceId}
-              openOnClick
-              canCreate={canCreate}
-              canEdit={canEdit}
-              canMove={canMove}
-              canDelete={canDelete}
-              canArchive={canArchive}
-              onCreate={openCreateDialog}
-              onQuickAdd={handleQuickAdd}
-              onEdit={openEditDialog}
-              onMove={(target, nextColumn) => void handleMoveCard(target, nextColumn)}
-              onDropCard={(card, placement) =>
-                void handleMoveCard(
-                  card,
-                  placement.column,
-                  placement.beforeCardId,
-                  placement.milestoneId,
-                )
-              }
-              onDelete={setDeletingCard}
-              onArchive={(card) => void setArchived(card, true)}
-              onRestore={(card) => void setArchived(card, false)}
-              onStartThread={canStartThread ? (card) => void startThread(card) : undefined}
-              onMarkReviewed={(card) => void markReviewed(card)}
-              onMarkDone={(card) => void markDone(card)}
-              onMergeCard={canMerge ? (card) => void boardActions.mergeCard(card) : undefined}
-              onRemoveWorktree={
-                canRemoveWorktree ? (card) => void boardActions.removeWorktree(card) : undefined
-              }
-              onSendBackCard={canSendBack ? setSendingBackCard : undefined}
-              onSendBackToResolve={
-                canSendBack ? (card) => void boardActions.sendBackToResolve(card) : undefined
-              }
-              onRetryCard={canRetry ? (card) => void boardActions.retryCard(card) : undefined}
-              onQueueCard={
-                canQueue
-                  ? (card) => void boardActions.queueCards(card.projectId, [card.id])
-                  : undefined
-              }
-              onUnqueueCard={canUnqueue ? (card) => void boardActions.unqueueCard(card) : undefined}
-              onStartAllMilestone={canQueue ? setStartAllGroup : undefined}
-            />
-          )}
+                </Empty>
+              </div>
+            ) : committedCards.length === 0 ? (
+              <div className="flex flex-1 items-center justify-center p-6">
+                <Empty>
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <KanbanIcon aria-hidden />
+                    </EmptyMedia>
+                    <EmptyTitle>
+                      <T>No cards yet</T>
+                    </EmptyTitle>
+                    <EmptyDescription>
+                      <T>Track pending work for this project.</T>
+                    </EmptyDescription>
+                  </EmptyHeader>
+                  {canCreate ? (
+                    <EmptyContent>
+                      <Button size="sm" onClick={() => openCreateDialog("todo")}>
+                        <PlusIcon aria-hidden />
+                        <T>Add card</T>
+                      </Button>
+                    </EmptyContent>
+                  ) : null}
+                </Empty>
+              </div>
+            ) : trimmedSearch.length > 0 && visibleCards.length === 0 ? (
+              <div className="flex flex-1 items-center justify-center p-6">
+                <Empty data-testid="project-board-search-empty">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <SearchIcon aria-hidden />
+                    </EmptyMedia>
+                    <EmptyTitle>
+                      <T>No cards match</T>
+                    </EmptyTitle>
+                    <EmptyDescription>
+                      <T>
+                        No cards match &ldquo;<Var>{trimmedSearch}</Var>&rdquo;.
+                      </T>
+                    </EmptyDescription>
+                  </EmptyHeader>
+                  <EmptyContent>
+                    <Button variant="outline" size="sm" onClick={() => setSearchQuery("")}>
+                      <T>Clear search</T>
+                    </Button>
+                  </EmptyContent>
+                </Empty>
+              </div>
+            ) : (
+              <ProjectBoardColumnsView
+                environmentId={environmentId}
+                committedCards={visibleCards}
+                allCardsById={allCardsById}
+                milestones={projectMilestones}
+                milestonesById={milestonesById}
+                showEmptyMilestones
+                shakingCardId={shakingCardId}
+                onBlockedMove={notifyBlocked}
+                archivedDoneCount={archivedDoneCount}
+                showArchived={showArchived}
+                onToggleShowArchived={() => setShowArchived((current) => !current)}
+                onArchiveAllDone={() => setArchiveAllOpen(true)}
+                searchQuery={searchQuery}
+                threadsById={threadsById}
+                providerEntryByInstanceId={providerEntryByInstanceId}
+                openOnClick
+                canCreate={canCreate}
+                canEdit={canEdit}
+                canMove={canMove}
+                canDelete={canDelete}
+                canArchive={canArchive}
+                onCreate={openCreateDialog}
+                onQuickAdd={handleQuickAdd}
+                onEdit={openEditDialog}
+                onSelect={(card) => selectCardId(card.id)}
+                selectedCardId={selectedCard?.id ?? null}
+                onMove={(target, nextColumn) => void handleMoveCard(target, nextColumn)}
+                onDropCard={(card, placement) =>
+                  void handleMoveCard(
+                    card,
+                    placement.column,
+                    placement.beforeCardId,
+                    placement.milestoneId,
+                  )
+                }
+                onDelete={setDeletingCard}
+                onArchive={(card) => void setArchived(card, true)}
+                onRestore={(card) => void setArchived(card, false)}
+                onStartThread={canStartThread ? (card) => void startThread(card) : undefined}
+                onMarkReviewed={(card) => void markReviewed(card)}
+                onMarkDone={(card) => void markDone(card)}
+                onMergeCard={canMerge ? (card) => void boardActions.mergeCard(card) : undefined}
+                onRemoveWorktree={
+                  canRemoveWorktree ? (card) => void boardActions.removeWorktree(card) : undefined
+                }
+                onSendBackCard={canSendBack ? setSendingBackCard : undefined}
+                onSendBackToResolve={
+                  canSendBack ? (card) => void boardActions.sendBackToResolve(card) : undefined
+                }
+                onRetryCard={canRetry ? (card) => void boardActions.retryCard(card) : undefined}
+                onQueueCard={
+                  canQueue
+                    ? (card) => void boardActions.queueCards(card.projectId, [card.id])
+                    : undefined
+                }
+                onUnqueueCard={
+                  canUnqueue ? (card) => void boardActions.unqueueCard(card) : undefined
+                }
+                onStartAllMilestone={canQueue ? setStartAllGroup : undefined}
+              />
+            )}
+          </div>
+          <BoardCardSidePanel
+            environmentId={environmentId}
+            card={selectedCard}
+            allCardsById={allCardsById}
+            linkedThread={
+              selectedCard?.threadId ? (threadsById.get(selectedCard.threadId) ?? null) : null
+            }
+            milestone={
+              selectedCard?.milestoneId
+                ? (milestonesById.get(selectedCard.milestoneId) ?? null)
+                : null
+            }
+            providerEntryByInstanceId={providerEntryByInstanceId}
+            queueRank={
+              selectedCard !== null ? (queueRankByCardId.get(selectedCard.id) ?? null) : null
+            }
+            canEdit={canEdit}
+            onClose={() => selectCardId(null)}
+            onEdit={openEditDialog}
+            onSelectCard={selectCardId}
+            onStartThread={canStartThread ? (card) => void startThread(card) : undefined}
+            onMarkReviewed={(card) => void markReviewed(card)}
+            onMarkDone={canMove ? (card) => void markDone(card) : undefined}
+            onMergeCard={canMerge ? (card) => void boardActions.mergeCard(card) : undefined}
+            onRemoveWorktree={
+              canRemoveWorktree ? (card) => void boardActions.removeWorktree(card) : undefined
+            }
+            onSendBackCard={canSendBack ? setSendingBackCard : undefined}
+            onSendBackToResolve={
+              canSendBack ? (card) => void boardActions.sendBackToResolve(card) : undefined
+            }
+            onRetryCard={canRetry ? (card) => void boardActions.retryCard(card) : undefined}
+          />
         </div>
       </div>
 

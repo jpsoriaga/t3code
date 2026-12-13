@@ -2,7 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
-import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
+import { EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
   dropThreadContext,
@@ -88,7 +88,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
-import { type AnyRouter, useMatches, useRouter } from "@tanstack/react-router";
+import { type AnyRouter, useLocation, useMatches, useRouter } from "@tanstack/react-router";
 
 import {
   isAtomCommandInterrupted,
@@ -295,6 +295,7 @@ import {
   SidebarBoardCountBadge,
   SidebarOpenBoardTooltipContent,
 } from "./board/SidebarBoardCountBadge";
+import { parseSidebarBoardRoute, SidebarBoardSection } from "./board/SidebarBoardSection";
 import {
   SidebarProjectFolderHeader,
   sidebarFolderRowId,
@@ -1096,6 +1097,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     select: (matches) =>
       matches.find((match) => isSidebarUtilityPage(match.pathname))?.pathname ?? null,
   });
+  const locationPathname = useLocation({
+    select: (location) => location.pathname,
+  });
+  const activeBoardRoute = parseSidebarBoardRoute(locationPathname);
+  const allBoardsEnvironmentId =
+    (activeBoardRoute !== null ? EnvironmentId.make(activeBoardRoute.environmentId) : null) ??
+    primaryEnvironmentId ??
+    projectGroups[0]?.environmentId ??
+    null;
   const routeDraftThread = useComposerDraftStore((store) =>
     routeTarget?.kind === "draft" ? store.getDraftSession(routeTarget.draftId) : null,
   );
@@ -1367,8 +1377,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       openProjectSettings(projectGroup);
     },
   );
-  const openProjectBoard = useStableCallback((group: SidebarProjectSnapshot) => {
-    if (isMobile) setOpenMobile(false);
+  const resolveProjectBoardTarget = useStableCallback((group: SidebarProjectSnapshot) => {
     const [entry] = buildSidebarProjectPickerEntries({
       groups: [group],
       preferredProjectRef: resolveThreadActionProjectRef({
@@ -1376,7 +1385,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         activeThread: newThreadContext.activeThread ?? undefined,
       }),
     });
-    const target = entry?.targetProject ?? group;
+    return entry?.targetProject ?? group;
+  });
+  const closeMobileSidebarForBoard = useStableCallback(() => {
+    if (isMobile) setOpenMobile(false);
+  });
+  const openProjectBoard = useStableCallback((group: SidebarProjectSnapshot) => {
+    if (isMobile) setOpenMobile(false);
+    const target = resolveProjectBoardTarget(group);
     void router.navigate({
       to: "/board/$environmentId/$projectId",
       params: { environmentId: target.environmentId, projectId: target.id },
@@ -3580,6 +3596,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
+        {!isSearchingThreads && (allBoardsEnvironmentId !== null || projectGroups.length > 0) ? (
+          <SidebarGroup>
+            <SidebarBoardSection
+              allBoardsEnvironmentId={allBoardsEnvironmentId}
+              projectGroups={projectGroups}
+              openCardCountsByProjectKey={openCardCountsByProjectKey}
+              activeBoardRoute={activeBoardRoute}
+              resolveProjectTarget={resolveProjectBoardTarget}
+              onNavigate={closeMobileSidebarForBoard}
+            />
+          </SidebarGroup>
+        ) : null}
         <SidebarGroup className="flex-1" role="presentation">
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
