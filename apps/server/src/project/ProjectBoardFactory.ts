@@ -3,6 +3,8 @@
 import {
   CommandId,
   formatProjectBoardCardRef,
+  isProjectBoardCardHoldingSlot,
+  isProjectBoardCardQueuedRetry,
   isProjectBoardCardReadyForAutoReview,
   MessageId,
   openProjectBoardBlockers,
@@ -212,12 +214,19 @@ const make = Effect.gen(function* () {
       Effect.asVoid,
     );
 
+  const threadActivity = (card: ProjectBoardCard) =>
+    card.threadId === null
+      ? Effect.succeed(null)
+      : projection.getThreadShell(card.threadId).pipe(
+          Effect.map((shell) => (shell === null ? null : projectBoardThreadActivity(shell))),
+          Effect.orElseSucceed(() => null),
+        );
+
   const moveIfFinished = Effect.fn("ProjectBoardFactory.moveIfFinished")(function* (
     card: ProjectBoardCard,
   ) {
     if (card.threadId === null) return;
-    const shell = yield* projection.getThreadShell(card.threadId);
-    const thread = shell === null ? null : projectBoardThreadActivity(shell);
+    const thread = yield* threadActivity(card);
     if (!isProjectBoardCardReadyForAutoReview(card, thread)) return;
     yield* board.moveFinishedToReview({ cardId: card.id, threadId: card.threadId });
   });
@@ -243,23 +252,25 @@ const make = Effect.gen(function* () {
     const startedCards: ProjectBoardCard[] = [];
     for (const [projectId, projectCards] of cardsByProject) {
       const limit = limitByProject.get(projectId) ?? PROJECT_BOARD_DEFAULT_CONCURRENCY_LIMIT;
-      let running = projectCards.reduce(
-        (count, card) => count + (card.column === "building" && card.threadId !== null ? 1 : 0),
-        0,
-      );
+      const queued = projectCards
+        .filter((card) => card.queueOrder !== null)
+        .toSorted((left, right) => left.queueOrder! - right.queueOrder!);
+      if (queued.length === 0) continue;
+      let running = 0;
+      for (const card of projectCards) {
+        if (card.column !== "building" || card.threadId === null) continue;
+        if (isProjectBoardCardHoldingSlot(card, yield* threadActivity(card))) running += 1;
+      }
       if (running >= limit) continue;
 
       const cardsById = new Map(projectCards.map((card) => [card.id, card] as const));
-      const queued = projectCards
-        .filter(
-          (card) => card.column === "todo" && card.queueOrder !== null && card.threadId === null,
-        )
-        .toSorted((left, right) => left.queueOrder! - right.queueOrder!);
-
       for (const card of queued) {
         if (running >= limit) break;
-        if (openProjectBoardBlockers(card, cardsById).length > 0) continue;
-        const started = yield* board.startCard({ cardId: card.id }).pipe(
+        const retry = isProjectBoardCardQueuedRetry(card);
+        if (!retry && openProjectBoardBlockers(card, cardsById).length > 0) continue;
+        const started = yield* (
+          retry ? board.retryCard({ cardId: card.id }) : board.startCard({ cardId: card.id })
+        ).pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning("Could not start a queued board card", {
               cardId: card.id,
@@ -267,7 +278,7 @@ const make = Effect.gen(function* () {
             }).pipe(Effect.as(null)),
           ),
         );
-        if (started !== null && started.column === "building" && started.threadId !== null) {
+        if (started !== null && started.queueOrder === null && started.threadId !== null) {
           running += 1;
           startedCards.push(started);
         }

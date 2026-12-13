@@ -9302,6 +9302,10 @@
   "6b0458faf9a0a39a": "Läuft",
   "281abb40310e90ac": "Wartet auf Eingabe",
   "7486307de17363eb": "Fehler",
+  "dc2fb30597509b45": ["Läuft auf ", ["environment"]],
+  "912406d43ab5e5f1": "Hohe Priorität",
+  "62f5b99f0fb1c6c9": "Mittlere Priorität",
+  "6ad013d5d6b95c8c": "Niedrige Priorität",
   "7c8ec03b08eeb8d8": ["Blockiert durch ", ["ref"], " (", ["column"], ") +", ["count"]],
   "4ae2b116d49ff5da": ["Blockiert durch ", ["ref"], " (", ["column"], ")"],
   "9271f6464e102e5a": "Thread starten",
@@ -9339,6 +9343,18 @@
       "v": "v"
     }
   ],
+  "4881304ce35a3bcc": "Noch kein Branch",
+  "b10625d4e54793ec": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · von ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "1d72cc9cf08ab0d4": "Archiviert",
   "739ddc8af3f10901": "Bereit zur Prüfung",
   "61952892d83845a5": [
@@ -9370,21 +9386,10 @@
       "v": "v"
     }
   ],
-  "23a8bc6d282c6b72": [
-    "aktualisiert ",
+  "960c52b8d97eea57": [
+    "Aktualisiert ",
     {
       "i": 1,
-      "v": "v"
-    }
-  ],
-  "b10625d4e54793ec": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · von ",
-    {
-      "i": 2,
       "v": "v"
     }
   ],
@@ -9509,6 +9514,8 @@
       }
     ]
   ],
+  "860cf6bcd98674b9": [["cardRef"], " eingereiht"],
+  "7710559d120ee476": "Dieses Projekt hat sein Limit an laufenden Agents erreicht. Die Karte startet, sobald einer fertig ist.",
   "b2d83953d528135f": "Worktree konnte nicht entfernt werden",
   "ca2d41c5538eab57": "Worktree konnte nicht entfernt werden.",
   "6de5c6209ed9171a": "Worktree entfernt",
@@ -9610,7 +9617,9 @@
   "626ac31c433b9a4c": "Eingabe erforderlich",
   "2e40bd10322d7191": "Fehlgeschlagen",
   "3fe9728594a7340c": "Filter zurücksetzen",
+  "7baa5b6ec90f9dab": "Alle starten",
   "6c0a7356da0477e1": "Karten hier ablegen",
+  "fc443ff8127454dc": "Zum Starten nach „In Arbeit“ ziehen",
   "325f8edb75816618": [
     "Archivierte ausblenden (",
     {

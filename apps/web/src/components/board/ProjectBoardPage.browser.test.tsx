@@ -83,7 +83,10 @@ const mockState = vi.hoisted(() => ({
   >,
   createCard: vi.fn(async (_args: unknown) => ({ _tag: "Success" as const, value: undefined })),
   updateCard: vi.fn(async (_args: unknown) => ({ _tag: "Success" as const, value: undefined })),
-  moveCard: vi.fn(async (_args: unknown) => ({ _tag: "Success" as const, value: undefined })),
+  moveCard: vi.fn(async (_args: unknown) => ({
+    _tag: "Success" as const,
+    value: { queueOrder: null },
+  })),
   moveCardToProject: vi.fn(async (_args: unknown) => ({
     _tag: "Success" as const,
     value: undefined,
@@ -101,7 +104,10 @@ const mockState = vi.hoisted(() => ({
     _tag: "Success" as const,
     value: undefined,
   })),
-  retryCard: vi.fn(async (_args: unknown) => ({ _tag: "Success" as const, value: undefined })),
+  retryCard: vi.fn(async (_args: unknown) => ({
+    _tag: "Success" as const,
+    value: { queueOrder: null },
+  })),
   serverConfigs: new Map<EnvironmentId, unknown>(),
   providersByEnvironment: new Map<EnvironmentId, ReadonlyArray<unknown>>(),
   cardDiffStats: null as { filesChanged: number; additions: number; deletions: number } | null,
@@ -531,7 +537,7 @@ describe("ProjectBoardPage", () => {
     expect(mockState.archivedFetchCalls.some((ids) => ids.includes(ENVIRONMENT_ID))).toBe(true);
   });
 
-  it("renders agent badge with status label, priority edge, label chips, and filters by label", async () => {
+  it("renders the runtime row, priority dot, label chips, and filters by label", async () => {
     const providerEntries = new Map<string, SidebarProviderEntry>([
       [
         CLAUDE_INSTANCE_ID,
@@ -574,11 +580,14 @@ describe("ProjectBoardPage", () => {
     const badge = screen.getByTestId("project-board-card-agent-badge");
     await expect.element(badge).toBeVisible();
     await expect.element(badge.getByText("Claude · Opus 5.5")).toBeVisible();
-    await expect.element(badge.getByRole("img", { name: "Running" })).toBeInTheDocument();
 
     const urgentCard = screen.container.querySelector('[data-card-id="a"]');
     expect(urgentCard?.getAttribute("data-priority")).toBe("high");
-    expect(urgentCard?.className).toContain("border-l-destructive");
+    expect(
+      urgentCard
+        ?.querySelector('[data-testid="project-board-card-priority"]')
+        ?.getAttribute("aria-label"),
+    ).toBe("High priority");
 
     await expect.element(screen.getByText("Bug")).toBeVisible();
     await expect.element(screen.getByText("Docs")).toBeVisible();
@@ -1264,9 +1273,9 @@ describe("ProjectBoardPage", () => {
     const noneHeader = screen.container.querySelector<HTMLButtonElement>(
       `[data-testid="project-board-milestone-header"][data-milestone-id="none"]`,
     )!;
-    expect(m1Header.textContent).toContain("v1.2 · 1");
-    expect(mEmptyHeader.textContent).toContain("v1.3 · 0");
-    expect(noneHeader.textContent).toContain("No milestone · 1");
+    expect(m1Header.textContent).toBe("v1.21");
+    expect(mEmptyHeader.textContent).toBe("v1.30");
+    expect(noneHeader.textContent).toBe("No milestone1");
     await expect.element(screen.getByText("Milestone todo")).toBeVisible();
 
     // Start all button is enabled when the milestone has eligible To do cards
@@ -1275,9 +1284,13 @@ describe("ProjectBoardPage", () => {
     )!;
     expect(startAllButton.disabled).toBe(false);
 
-    // Building card displays milestone chip
+    // Cards show their milestone chip in every column
     await expect
-      .element(screen.getByTestId("project-board-card-milestone-chip"))
+      .element(
+        screen
+          .getByTestId("project-board-column-building")
+          .getByTestId("project-board-card-milestone-chip"),
+      )
       .toHaveTextContent("v1.2");
 
     // Collapsing v1.2 hides its card and persists to localStorage

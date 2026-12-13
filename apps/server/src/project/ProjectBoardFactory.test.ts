@@ -500,4 +500,88 @@ describe("ProjectBoardFactory queue scheduler", () => {
       expect(world.launches).toHaveLength(2);
     }).pipe(Effect.scoped, Effect.provide(SqlitePersistence.layerMemory)),
   );
+
+  it.effect(
+    "queues a manual Start or a drag to Building at the limit instead of exceeding it",
+    () =>
+      Effect.gen(function* () {
+        reset();
+        const board = yield* ProjectBoard.ProjectBoard;
+        yield* board.setConcurrencyLimit({ projectId: PROJECT, limit: 1 });
+        const first = yield* startedCard;
+        yield* reconcileAndSettle;
+        const second = yield* board.createCard({
+          projectId: PROJECT,
+          column: "todo",
+          title: "Two",
+        });
+        const third = yield* board.createCard({
+          projectId: PROJECT,
+          column: "todo",
+          title: "Three",
+        });
+
+        const queued = yield* board.startCard({ cardId: second.id });
+        expect(queued).toMatchObject({ column: "todo", threadId: null, queueOrder: 1 });
+        const dragged = yield* board.moveCard({
+          cardId: third.id,
+          column: "building",
+          beforeCardId: null,
+        });
+        expect(dragged).toMatchObject({ column: "todo", threadId: null, queueOrder: 2 });
+        yield* reconcileAndSettle;
+        expect(world.launches).toHaveLength(1);
+
+        yield* board.moveCard({ cardId: first.id, column: "review", beforeCardId: null });
+        yield* reconcileAndSettle;
+        expect(yield* findCard(second.id)).toMatchObject({ column: "building", queueOrder: null });
+        expect((yield* findCard(third.id)).column).toBe("todo");
+        expect(world.launches).toHaveLength(2);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("frees a failed card's slot at once, and re-queues its retry when full", () =>
+    Effect.gen(function* () {
+      reset();
+      const board = yield* ProjectBoard.ProjectBoard;
+      yield* board.setConcurrencyLimit({ projectId: PROJECT, limit: 1 });
+      world.launchFails = true;
+      const failed = yield* startedCard;
+      yield* reconcileAndSettle;
+      expect((yield* findCard(failed.id)).launchState).toBe("failed");
+
+      world.launchFails = false;
+      const other = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "Two" });
+      const started = yield* board.startCard({ cardId: other.id });
+      expect(started).toMatchObject({ column: "building", queueOrder: null });
+      yield* reconcileAndSettle;
+
+      const retried = yield* board.retryCard({ cardId: failed.id });
+      expect(retried).toMatchObject({ column: "building", launchState: "failed", queueOrder: 1 });
+      yield* reconcileAndSettle;
+      expect(world.launches).toHaveLength(2);
+
+      yield* board.moveCard({ cardId: other.id, column: "done", beforeCardId: null });
+      yield* reconcileAndSettle;
+      expect(yield* findCard(failed.id)).toMatchObject({ launchState: null, queueOrder: null });
+      expect(world.launches).toHaveLength(3);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("does not count a card whose agent's run failed", () =>
+    Effect.gen(function* () {
+      reset();
+      const board = yield* ProjectBoard.ProjectBoard;
+      yield* board.setConcurrencyLimit({ projectId: PROJECT, limit: 1 });
+      const first = yield* startedCard;
+      yield* reconcileAndSettle;
+      world.shells.set(first.threadId!, { status: "failed" });
+
+      const other = yield* board.createCard({ projectId: PROJECT, column: "todo", title: "Two" });
+      expect(yield* board.startCard({ cardId: other.id })).toMatchObject({
+        column: "building",
+        queueOrder: null,
+      });
+    }).pipe(Effect.provide(layer)),
+  );
 });

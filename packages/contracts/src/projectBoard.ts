@@ -557,7 +557,10 @@ export function projectBoardCardAgentStatus(
   if (card.queueOrder !== null) return "queued";
   if (card.launchState === "failed") return "failed";
   if (card.launchState === "pending") return "starting";
-  if (card.column !== "building" || card.threadId === null || thread === null) return null;
+  if (card.threadId === null || thread === null) return null;
+  // A Review card's thread can still ask for input (e.g. after a follow-up message).
+  if (card.column === "review" && isProjectBoardThreadWaitingForInput(thread)) return "needs-input";
+  if (card.column !== "building") return null;
   if (isProjectBoardThreadWaitingForInput(thread)) return "needs-input";
   if (thread.activeRunId !== null) return "running";
   if (
@@ -568,6 +571,33 @@ export function projectBoardCardAgentStatus(
     return "failed";
   }
   return null;
+}
+
+/**
+ * Whether the card takes one of its project's concurrency slots: a Building card with an agent
+ * that has not failed. Failed cards free their slot at once.
+ */
+export function isProjectBoardCardHoldingSlot(
+  card: Pick<
+    ProjectBoardCard,
+    "column" | "threadId" | "launchState" | "mergeConflictAt" | "queueOrder"
+  >,
+  thread: ProjectBoardThreadActivity | null,
+): boolean {
+  if (card.column !== "building" || card.threadId === null || card.queueOrder !== null) {
+    return false;
+  }
+  return projectBoardCardAgentStatus(card, thread) !== "failed";
+}
+
+/**
+ * A queued card whose agent failed, waiting to be retried when a slot frees up. Queued To do cards
+ * without a thread start instead.
+ */
+export function isProjectBoardCardQueuedRetry(
+  card: Pick<ProjectBoardCard, "threadId" | "queueOrder">,
+): boolean {
+  return card.queueOrder !== null && card.threadId !== null;
 }
 
 /**

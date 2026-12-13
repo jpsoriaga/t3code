@@ -9213,6 +9213,10 @@
   "6b0458faf9a0a39a": "En ejecución",
   "281abb40310e90ac": "Esperando entrada",
   "7486307de17363eb": "Con error",
+  "dc2fb30597509b45": ["Ejecutándose en ", ["environment"]],
+  "912406d43ab5e5f1": "Prioridad alta",
+  "62f5b99f0fb1c6c9": "Prioridad media",
+  "6ad013d5d6b95c8c": "Prioridad baja",
   "7c8ec03b08eeb8d8": ["Bloqueada por ", ["ref"], " (", ["column"], ") +", ["count"]],
   "4ae2b116d49ff5da": ["Bloqueada por ", ["ref"], " (", ["column"], ")"],
   "9271f6464e102e5a": "Iniciar hilo",
@@ -9250,6 +9254,18 @@
       "v": "v"
     }
   ],
+  "4881304ce35a3bcc": "Aún sin rama",
+  "b10625d4e54793ec": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · desde ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "1d72cc9cf08ab0d4": "Archivada",
   "739ddc8af3f10901": "Lista para revisar",
   "61952892d83845a5": [
@@ -9281,21 +9297,10 @@
       "v": "v"
     }
   ],
-  "23a8bc6d282c6b72": [
-    "actualizada ",
+  "960c52b8d97eea57": [
+    "Actualizado ",
     {
       "i": 1,
-      "v": "v"
-    }
-  ],
-  "b10625d4e54793ec": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · desde ",
-    {
-      "i": 2,
       "v": "v"
     }
   ],
@@ -9413,6 +9418,8 @@
       }
     ]
   ],
+  "860cf6bcd98674b9": [["cardRef"], " en cola"],
+  "7710559d120ee476": "Este proyecto alcanzó su límite de agentes en ejecución. La tarjeta empezará cuando uno termine.",
   "b2d83953d528135f": "No se pudo eliminar el worktree",
   "ca2d41c5538eab57": "Error al eliminar el worktree.",
   "6de5c6209ed9171a": "Worktree eliminado",
@@ -9516,7 +9523,9 @@
   "626ac31c433b9a4c": "Requiere entrada",
   "2e40bd10322d7191": "Fallido",
   "3fe9728594a7340c": "Borrar filtros",
+  "7baa5b6ec90f9dab": "Iniciar todas",
   "6c0a7356da0477e1": "Suelta tarjetas aquí",
+  "fc443ff8127454dc": "Arrastra a En curso para empezar",
   "325f8edb75816618": [
     "Ocultar archivadas (",
     {

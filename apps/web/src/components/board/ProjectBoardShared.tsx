@@ -48,12 +48,9 @@ import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   ArchiveIcon,
   ChevronDownIcon,
-  ChevronRightIcon,
   ClipboardCopyIcon,
   FilterIcon,
-  FlagIcon,
   MoreHorizontalIcon,
-  PlayIcon,
   PlusIcon,
   SearchIcon,
   TagIcon,
@@ -61,6 +58,7 @@ import {
 } from "lucide-react";
 import {
   useEffect,
+  type ComponentProps,
   useLayoutEffect,
   useRef,
   useState,
@@ -403,6 +401,20 @@ function buildMergeConflictResolveMessage(
   return `Merging \`${branch}\` into \`${baseBranch}\` conflicts. Rebase \`${branch}\` onto \`${baseBranch}\` (or merge \`${baseBranch}\` into it), resolve every conflict, commit, and stop.`;
 }
 
+/** Toasts when the server queued a card it was asked to start, because the project is full. */
+export function useNotifyQueuedStart() {
+  const gt = useGT();
+  return (card: ProjectBoardCard): void => {
+    if (card.queueOrder === null) return;
+    const cardRef = formatProjectBoardCardRef(card);
+    toastManager.add({
+      type: "info",
+      title: gt`${{ cardRef }} queued`,
+      description: gt`This project is at its limit of running agents. The card starts when one finishes.`,
+    });
+  };
+}
+
 export function useBoardCardActions(environmentId: EnvironmentId) {
   const gt = useGT();
   const mergeCardCommand = useAtomCommand(projectBoardEnvironment.mergeCard);
@@ -411,6 +423,7 @@ export function useBoardCardActions(environmentId: EnvironmentId) {
   const retryCommand = useAtomCommand(projectBoardEnvironment.retryCard);
   const queueCardsCommand = useAtomCommand(projectBoardEnvironment.queueCards);
   const unqueueCardCommand = useAtomCommand(projectBoardEnvironment.unqueueCard);
+  const notifyQueuedStart = useNotifyQueuedStart();
 
   async function removeWorktree(card: ProjectBoardCard): Promise<boolean> {
     const result = await removeWorktreeCommand({
@@ -500,6 +513,7 @@ export function useBoardCardActions(environmentId: EnvironmentId) {
       });
       return false;
     }
+    notifyQueuedStart(result.value);
     return true;
   }
 
@@ -876,6 +890,50 @@ function BoardQuickAdd(props: {
   );
 }
 
+const BOARD_CARD_PILL_TONE_CLASS = {
+  info: "bg-info/12 text-info-foreground",
+  warning: "bg-warning/12 text-warning-foreground",
+  danger: "bg-destructive/12 text-destructive-foreground",
+  success: "bg-success/12 text-success-foreground",
+  neutral: "bg-muted text-foreground/85 dark:bg-white/6",
+} as const;
+
+const BOARD_CARD_PILL_DOT_CLASS = {
+  info: "bg-info",
+  warning: "bg-warning",
+  danger: "bg-destructive",
+  success: "bg-success",
+  neutral: "bg-muted-foreground/60",
+} as const;
+
+/** The one pill shape cards use for agent status, blockers and other card states. */
+export function BoardCardPill(
+  props: Omit<ComponentProps<"span">, "className"> & {
+    readonly tone: keyof typeof BOARD_CARD_PILL_TONE_CLASS;
+    readonly dot?: boolean | undefined;
+  },
+) {
+  const { tone, dot = false, children, ...rest } = props;
+  return (
+    <span
+      {...rest}
+      data-tone={tone}
+      className={cn(
+        "inline-flex h-6 max-w-full items-center gap-1.5 rounded-md px-2 text-xs font-medium",
+        BOARD_CARD_PILL_TONE_CLASS[tone],
+      )}
+    >
+      {dot ? (
+        <span
+          aria-hidden
+          className={cn("size-1.5 shrink-0 rounded-full", BOARD_CARD_PILL_DOT_CLASS[tone])}
+        />
+      ) : null}
+      {children}
+    </span>
+  );
+}
+
 export function ProjectBoardCardStatusPill(props: {
   readonly status: ProjectBoardCardAgentStatus | null;
   readonly queueRank?: number | null | undefined;
@@ -883,17 +941,13 @@ export function ProjectBoardCardStatusPill(props: {
   const gt = useGT();
   const { status, queueRank } = props;
   if (status === null) return null;
+  const pillProps = { "data-testid": "project-board-card-status-pill", "data-status": status };
 
   if (status === "merge-conflict") {
     return (
-      <Badge
-        variant="destructive"
-        size="sm"
-        data-testid="project-board-card-status-pill"
-        data-status={status}
-      >
+      <BoardCardPill tone="danger" dot {...pillProps}>
         <T>Merge conflict</T>
-      </Badge>
+      </BoardCardPill>
     );
   }
   if (status === "queued") {
@@ -902,61 +956,36 @@ export function ProjectBoardCardStatusPill(props: {
         ? gt`Queued #${{ rank: queueRank }}`
         : gt({ context: "board card status" })`Queued`;
     return (
-      <Badge
-        variant="secondary"
-        size="sm"
-        data-testid="project-board-card-status-pill"
-        data-status={status}
-      >
+      <BoardCardPill tone="neutral" dot {...pillProps}>
         {label}
-      </Badge>
+      </BoardCardPill>
     );
   }
   if (status === "starting") {
     return (
-      <Badge
-        variant="info"
-        size="sm"
-        data-testid="project-board-card-status-pill"
-        data-status={status}
-      >
+      <BoardCardPill tone="info" dot {...pillProps}>
         <T context="board card status">Starting</T>
-      </Badge>
+      </BoardCardPill>
     );
   }
   if (status === "running") {
     return (
-      <Badge
-        variant="info"
-        size="sm"
-        data-testid="project-board-card-status-pill"
-        data-status={status}
-      >
+      <BoardCardPill tone="info" dot {...pillProps}>
         <T context="board card status">Running</T>
-      </Badge>
+      </BoardCardPill>
     );
   }
   if (status === "needs-input") {
     return (
-      <Badge
-        variant="warning"
-        size="sm"
-        data-testid="project-board-card-status-pill"
-        data-status={status}
-      >
+      <BoardCardPill tone="warning" dot {...pillProps}>
         <T context="board card status">Needs input</T>
-      </Badge>
+      </BoardCardPill>
     );
   }
   return (
-    <Badge
-      variant="error"
-      size="sm"
-      data-testid="project-board-card-status-pill"
-      data-status={status}
-    >
+    <BoardCardPill tone="danger" dot {...pillProps}>
       <T context="board card status">Failed</T>
-    </Badge>
+    </BoardCardPill>
   );
 }
 
@@ -1122,7 +1151,7 @@ export function BoardMultiSelectFilter(props: {
 
 export function ProjectBoardSkeleton() {
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-1 auto-rows-max gap-4 overflow-x-hidden overflow-y-auto p-5 sm:p-6 md:auto-rows-auto md:grid-cols-[repeat(4,minmax(14rem,1fr))] md:overflow-x-auto md:overflow-y-hidden">
+    <div className="grid min-h-0 flex-1 grid-cols-1 auto-rows-max gap-3 overflow-x-hidden overflow-y-auto p-4 sm:p-5 md:auto-rows-auto md:grid-cols-[repeat(4,minmax(17.5rem,1fr))] md:overflow-x-auto md:overflow-y-hidden">
       {PROJECT_BOARD_COLUMNS.map((column) => (
         <div
           key={column}
@@ -1201,11 +1230,11 @@ function TodoMilestoneGroup(props: {
       data-testid="project-board-milestone-group"
       data-milestone-id={milestoneId ?? NO_MILESTONE_COLLAPSE_KEY}
       className={cn(
-        "flex flex-col gap-2 rounded-lg transition-colors",
+        "flex flex-col gap-2 rounded-xl transition-colors",
         isOver && "bg-muted/50 ring-1 ring-ring/60",
       )}
     >
-      <div className="flex items-center justify-between gap-1 px-0.5 pt-1">
+      <div className="flex h-7 items-center justify-between gap-2">
         <SharedTooltipTrigger
           render={
             <button
@@ -1214,46 +1243,41 @@ function TodoMilestoneGroup(props: {
               data-milestone-id={milestoneId ?? NO_MILESTONE_COLLAPSE_KEY}
               aria-expanded={!collapsed}
               onClick={onToggleCollapse}
-              className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-md px-1 py-0.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              className="-ml-1 flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             />
           }
           label={headerTitle}
         >
-          {collapsed ? (
-            <ChevronRightIcon aria-hidden className="size-3.5 shrink-0" />
-          ) : (
-            <ChevronDownIcon aria-hidden className="size-3.5 shrink-0" />
-          )}
-          {milestoneId !== null ? <FlagIcon aria-hidden className="size-3 shrink-0" /> : null}
-          <span className="truncate">
-            {name} · {count}
-          </span>
+          <ChevronDownIcon
+            aria-hidden
+            className={cn(
+              "size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
+              collapsed && "-rotate-90",
+            )}
+          />
+          <span className="truncate font-medium">{name}</span>
+          <span className="shrink-0 tabular-nums text-muted-foreground/80">{count}</span>
           {projectTitle ? (
             <span className="truncate text-2xs font-normal text-muted-foreground/80">
               ({projectTitle})
             </span>
           ) : null}
         </SharedTooltipTrigger>
-        <SharedTooltipTrigger
-          render={
-            <Button
-              type="button"
-              size="icon-xs"
-              variant="ghost-muted"
-              disabled={onStartAll === undefined || startAllCount === 0}
-              data-testid="project-board-milestone-start-all"
-              aria-label={gt`Start all`}
-              onClick={onStartAll}
-            />
-          }
-          label={gt`Start all`}
-        >
-          <PlayIcon aria-hidden className="size-3" />
-        </SharedTooltipTrigger>
+        {onStartAll !== undefined && startAllCount > 0 ? (
+          <button
+            type="button"
+            data-testid="project-board-milestone-start-all"
+            aria-label={gt`Start all`}
+            onClick={onStartAll}
+            className="shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <T context="board milestone action">Start all</T>
+          </button>
+        ) : null}
       </div>
       {!collapsed ? (
         isEmpty ? (
-          <div className="rounded-lg border border-dashed border-border/60 px-2.5 py-3 text-center text-2xs text-muted-foreground">
+          <div className="rounded-xl border border-dashed border-border px-2.5 py-3 text-center text-xs text-muted-foreground">
             <T>Drop cards here</T>
           </div>
         ) : (
@@ -1328,11 +1352,14 @@ function ProjectBoardColumnSection(props: {
         readonly cards: ReadonlyArray<ProjectBoardCard>;
       }) => void)
     | undefined;
+  /** Shown at the right of the header, e.g. the agents working on the column's cards. */
+  readonly headerAccessory?: ReactNode;
 }) {
   const gt = useGT();
   const {
     environmentId,
     column,
+    headerAccessory,
     columnLabel,
     cards,
     allCardsById,
@@ -1525,18 +1552,32 @@ function ProjectBoardColumnSection(props: {
       data-testid={`project-board-column-${column}`}
       data-board-column={column}
       className={cn(
-        "flex min-h-0 min-w-0 flex-col rounded-xl border border-border/60 bg-muted/25",
-        isOver && "border-ring/60 bg-muted/40",
+        "flex min-h-0 min-w-0 flex-col rounded-2xl border border-border/70 bg-muted/50 transition-colors dark:bg-white/[0.025]",
+        isOver && "border-ring/60 bg-muted/70 dark:bg-white/[0.04]",
       )}
     >
-      <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <h2 className="truncate text-sm font-medium text-foreground">{columnLabel}</h2>
-          <Badge variant="secondary" size="sm" data-testid={`project-board-column-count-${column}`}>
-            <span className="tabular-nums">{activeCount}</span>
-          </Badge>
+      <div className="flex h-12 shrink-0 items-center justify-between gap-2 px-4">
+        <div className="flex shrink-0 items-baseline gap-2">
+          <h2 className="shrink-0 text-base font-semibold leading-5 text-foreground">
+            {columnLabel}
+          </h2>
+          <span
+            data-testid={`project-board-column-count-${column}`}
+            className="text-sm tabular-nums text-muted-foreground"
+          >
+            {activeCount}
+          </span>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex min-w-0 shrink items-center gap-1">
+          {column === "todo" && canMove ? (
+            <span
+              data-testid="project-board-column-hint"
+              className="hidden truncate text-xs text-muted-foreground sm:inline"
+            >
+              <T>Drag to Building to start</T>
+            </span>
+          ) : null}
+          {headerAccessory}
           {column === "done" && archivedDoneCount > 0 && onToggleShowArchived !== undefined ? (
             <SharedTooltipTrigger
               render={
@@ -1626,7 +1667,7 @@ function ProjectBoardColumnSection(props: {
           items={cards.map((card) => card.id)}
           strategy={verticalListSortingStrategy}
         >
-          <div className="flex min-h-16 flex-col gap-2.5 px-3 pb-3">
+          <div className="flex min-h-16 flex-col gap-2.5 px-3 pt-1 pb-3">
             {useTodoGrouping ? (
               <>
                 {todoMilestoneGroups.map((group) => {
@@ -1687,7 +1728,7 @@ function ProjectBoardColumnSection(props: {
                 ))}
               </>
             ) : cards.length === 0 && exitingCards.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border/70 px-3 py-6 text-center">
+              <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border px-3 py-6 text-center">
                 <p className="text-xs text-muted-foreground">
                   <T>No cards</T>
                 </p>
@@ -2146,7 +2187,7 @@ export function ProjectBoardColumnsView(props: {
       <div
         ref={columnsContainerRef}
         onKeyDown={handleColumnsKeyDown}
-        className="grid min-h-0 flex-1 grid-cols-1 auto-rows-max gap-4 overflow-x-hidden overflow-y-auto p-5 sm:p-6 md:auto-rows-auto md:grid-cols-[repeat(4,minmax(14rem,1fr))] md:overflow-x-auto md:overflow-y-hidden"
+        className="grid min-h-0 flex-1 grid-cols-1 auto-rows-max gap-3 overflow-x-hidden overflow-y-auto p-4 sm:p-5 md:auto-rows-auto md:grid-cols-[repeat(4,minmax(17.5rem,1fr))] md:overflow-x-auto md:overflow-y-hidden"
       >
         {PROJECT_BOARD_COLUMNS.map((column) => {
           const columnCards = displayCards.filter((card) => card.column === column);

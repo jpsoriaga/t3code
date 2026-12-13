@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ThreadId } from "./baseSchemas.ts";
 import {
+  isProjectBoardCardHoldingSlot,
   isProjectBoardCardReadyForAutoReview,
   isProjectBoardThreadWaitingForInput,
   projectBoardCardAgentStatus,
@@ -150,6 +151,50 @@ describe("projectBoardCardAgentStatus", () => {
       }),
     ).toBeNull();
     expect(projectBoardCardAgentStatus({ ...base, column: "review" }, runningThread)).toBeNull();
+  });
+
+  it("shows needs-input on a Review card whose thread waits on the user", () => {
+    const review = {
+      column: "review" as const,
+      threadId: THREAD_ID,
+      launchState: null,
+      mergeConflictAt: null,
+      queueOrder: null,
+    };
+    expect(projectBoardCardAgentStatus(review, waitingThread)).toBe("needs-input");
+    expect(
+      projectBoardCardAgentStatus(review, {
+        ...runningThread,
+        activeRunId: null,
+        pendingRuntimeRequest: { blocking: true },
+      }),
+    ).toBe("needs-input");
+  });
+});
+
+describe("isProjectBoardCardHoldingSlot", () => {
+  const building = {
+    column: "building" as const,
+    threadId: THREAD_ID,
+    launchState: null,
+    mergeConflictAt: null,
+    queueOrder: null,
+  };
+
+  it("counts running, waiting and not-yet-known Building agents", () => {
+    expect(isProjectBoardCardHoldingSlot(building, runningThread)).toBe(true);
+    expect(isProjectBoardCardHoldingSlot(building, waitingThread)).toBe(true);
+    expect(isProjectBoardCardHoldingSlot(building, null)).toBe(true);
+    expect(isProjectBoardCardHoldingSlot({ ...building, launchState: "pending" }, null)).toBe(true);
+  });
+
+  it("frees the slot of failed agents, queued retries and cards outside Building", () => {
+    expect(isProjectBoardCardHoldingSlot(building, failedThread)).toBe(false);
+    expect(isProjectBoardCardHoldingSlot({ ...building, launchState: "failed" }, null)).toBe(false);
+    expect(isProjectBoardCardHoldingSlot({ ...building, queueOrder: 1 }, null)).toBe(false);
+    expect(isProjectBoardCardHoldingSlot({ ...building, column: "review" }, runningThread)).toBe(
+      false,
+    );
   });
 
   it("treats any pending runtime request as waiting for input and blocks auto-review", () => {

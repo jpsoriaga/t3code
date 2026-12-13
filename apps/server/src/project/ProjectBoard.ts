@@ -15,11 +15,13 @@ import {
   CommandId,
   defaultProjectBoardCardPrefix,
   formatProjectBoardCardRef,
+  isProjectBoardCardHoldingSlot,
   isProjectBoardCardReadyToReview,
   MessageId,
   openProjectBoardBlockers,
   PROJECT_BOARD_DEFAULT_CONCURRENCY_LIMIT,
   projectBoardBlockersCreateCycle,
+  projectBoardThreadActivity,
   ProjectBoardActionError,
   ProjectBoardCardBlockedError,
   ProjectBoardCardId,
@@ -500,6 +502,39 @@ const make = Effect.gen(function* () {
     }
   });
 
+  /** Whether the project runs fewer agents than its concurrency limit, not counting `cardId`. */
+  const hasFreeSlot = Effect.fn("ProjectBoard.hasFreeSlot")(function* (
+    projectId: ProjectId,
+    cardId: ProjectBoardCardId,
+  ) {
+    const [projectCards, storedSettings] = yield* Effect.all([
+      cards.listByProject(projectId),
+      cards.listProjectSettings(),
+    ]).pipe(Effect.mapError(storageError("ProjectBoard.hasFreeSlot")));
+    const limit =
+      storedSettings.find((row) => row.projectId === projectId)?.concurrencyLimit ??
+      PROJECT_BOARD_DEFAULT_CONCURRENCY_LIMIT;
+    let running = 0;
+    for (const card of projectCards) {
+      if (card.id === cardId || card.column !== "building" || card.threadId === null) continue;
+      const shell = yield* projection
+        .getThreadShell(card.threadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      const thread = shell === null ? null : projectBoardThreadActivity(shell);
+      if (isProjectBoardCardHoldingSlot(card, thread)) running += 1;
+    }
+    return running < limit;
+  });
+
+  const enqueueCard = Effect.fn("ProjectBoard.enqueueCard")(function* (cardId: ProjectBoardCardId) {
+    const updatedAt = DateTime.formatIso(yield* DateTime.now);
+    const queued = yield* cards
+      .enqueueCard({ cardId, updatedAt })
+      .pipe(Effect.mapError(storageError("ProjectBoard.enqueueCard")));
+    if (Option.isNone(queued)) return yield* new ProjectBoardCardNotFoundError({ cardId });
+    return queued.value;
+  });
+
   const moveCard: ProjectBoard["Service"]["moveCard"] = Effect.fn("ProjectBoard.moveCard")(
     function* (input) {
       const existing = yield* requireCard(input.cardId);
@@ -533,6 +568,15 @@ const make = Effect.gen(function* () {
       // Dragging a card without an agent into Building starts one, on every client.
       const starts =
         input.column === "building" && existing.column !== "building" && existing.threadId === null;
+      // At the project's limit it waits in To do instead, at the end of the queue.
+      if (starts && !(yield* hasFreeSlot(existing.projectId, existing.id))) {
+        if (existing.column !== "todo") {
+          yield* cards
+            .move({ ...move, column: "todo", beforeCardId: null })
+            .pipe(Effect.mapError(storageError("ProjectBoard.moveCard")));
+        }
+        return yield* enqueueCard(existing.id);
+      }
       const moved = yield* (
         starts
           ? cards.moveAndStart({ ...move, threadIdForAttempt: startedThreadId(existing.id) })
@@ -781,6 +825,9 @@ const make = Effect.gen(function* () {
       const existing = yield* requireCard(input.cardId);
       if (existing.threadId !== null && existing.launchState !== "failed") return existing;
       if (existing.threadId === null) yield* requireUnblocked(existing);
+      if (!(yield* hasFreeSlot(existing.projectId, existing.id))) {
+        return yield* enqueueCard(existing.id);
+      }
       const updatedAt = DateTime.formatIso(yield* DateTime.now);
       const started = yield* cards
         .requestStart({
@@ -1111,6 +1158,7 @@ const make = Effect.gen(function* () {
       if (card.launchState === "failed" || card.threadId === null) {
         return yield* startCard({ cardId: card.id });
       }
+      if (!(yield* hasFreeSlot(card.projectId, card.id))) return yield* enqueueCard(card.id);
       const snapshot = yield* projection
         .getThreadSnapshot(card.threadId)
         .pipe(Effect.orElseSucceed(() => null));

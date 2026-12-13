@@ -10152,6 +10152,10 @@
   "6b0458faf9a0a39a": "Działa",
   "281abb40310e90ac": "Oczekuje na dane",
   "7486307de17363eb": "Błąd",
+  "dc2fb30597509b45": ["Działa na ", ["environment"]],
+  "912406d43ab5e5f1": "Wysoki priorytet",
+  "62f5b99f0fb1c6c9": "Średni priorytet",
+  "6ad013d5d6b95c8c": "Niski priorytet",
   "7c8ec03b08eeb8d8": ["Zablokowane przez ", ["ref"], " (", ["column"], ") +", ["count"]],
   "4ae2b116d49ff5da": ["Zablokowane przez ", ["ref"], " (", ["column"], ")"],
   "9271f6464e102e5a": "Uruchom wątek",
@@ -10189,6 +10193,18 @@
       "v": "v"
     }
   ],
+  "4881304ce35a3bcc": "Brak gałęzi",
+  "b10625d4e54793ec": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · z ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "1d72cc9cf08ab0d4": "Zarchiwizowana",
   "739ddc8af3f10901": "Gotowe do przeglądu",
   "61952892d83845a5": [
@@ -10220,21 +10236,10 @@
       "v": "v"
     }
   ],
-  "23a8bc6d282c6b72": [
-    "zaktualizowano ",
+  "960c52b8d97eea57": [
+    "Zaktualizowano ",
     {
       "i": 1,
-      "v": "v"
-    }
-  ],
-  "b10625d4e54793ec": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · z ",
-    {
-      "i": 2,
       "v": "v"
     }
   ],
@@ -10363,6 +10368,8 @@
       }
     ]
   ],
+  "860cf6bcd98674b9": [["cardRef"], " w kolejce"],
+  "7710559d120ee476": "Ten projekt osiągnął limit uruchomionych agentów. Karta wystartuje, gdy któryś skończy.",
   "b2d83953d528135f": "Nie udało się usunąć worktree",
   "ca2d41c5538eab57": "Usuwanie worktree nie powiodło się.",
   "6de5c6209ed9171a": "Usunięto worktree",
@@ -10470,7 +10477,9 @@
   "626ac31c433b9a4c": "Wymaga odpowiedzi",
   "2e40bd10322d7191": "Błąd",
   "3fe9728594a7340c": "Wyczyść filtry",
+  "7baa5b6ec90f9dab": "Uruchom wszystkie",
   "6c0a7356da0477e1": "Upuść karty tutaj",
+  "fc443ff8127454dc": "Przeciągnij do W trakcie, aby zacząć",
   "325f8edb75816618": [
     "Ukryj zarchiwizowane (",
     {

@@ -24,7 +24,6 @@ import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   ArrowRightLeftIcon,
-  BanIcon,
   CheckCheckIcon,
   CheckIcon,
   CopyIcon,
@@ -32,6 +31,7 @@ import {
   FlagIcon,
   FolderMinusIcon,
   GitBranchIcon,
+  HourglassIcon,
   ListMinusIcon,
   ListPlusIcon,
   MessageSquareIcon,
@@ -58,7 +58,6 @@ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { RelativeTime } from "~/components/RelativeTime";
 import { resolveSidebarRowStatus } from "~/components/Sidebar.logic";
 import type { SidebarProviderEntry } from "~/components/sidebar/SidebarThreadRow";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
   Menu,
@@ -82,7 +81,8 @@ import { BoardChecklistProgress } from "./BoardChecklist";
 import { BOARD_COLUMN_LABELS } from "./boardColumns";
 import { labelColorClass } from "./boardLabels";
 import { boardThreadActivity, isBoardLinkedThreadReadyToReview } from "./boardPreferences";
-import { ProjectBoardCardStatusPill } from "./ProjectBoardShared";
+import { BoardCardPill, ProjectBoardCardStatusPill } from "./ProjectBoardShared";
+import { useEnvironmentPresentation } from "~/state/presentation";
 
 export interface ProjectBoardLinkedThread {
   readonly id: ThreadId;
@@ -137,11 +137,10 @@ function CardDiffStats(props: {
   );
 }
 
-const PRIORITY_EDGE_CLASS: Record<ProjectBoardPriority, string> = {
-  none: "",
-  low: "border-l-2 border-l-info",
-  medium: "border-l-2 border-l-warning",
-  high: "border-l-2 border-l-destructive",
+const PRIORITY_DOT_CLASS: Record<Exclude<ProjectBoardPriority, "none">, string> = {
+  low: "bg-info",
+  medium: "bg-warning",
+  high: "bg-destructive",
 };
 
 function renderHighlightedText(text: string, query: string): ReactNode {
@@ -207,6 +206,8 @@ interface ProjectBoardCardItemProps {
   readonly onRetryCard?: ((card: ProjectBoardCard) => void) | undefined;
   readonly onQueueCard?: ((card: ProjectBoardCard) => void) | undefined;
   readonly onUnqueueCard?: ((card: ProjectBoardCard) => void) | undefined;
+  /** The card open in the side panel: outlined in the accent color. */
+  readonly isSelected?: boolean | undefined;
 }
 
 function ProjectBoardCardSurface(
@@ -270,6 +271,7 @@ function ProjectBoardCardSurface(
     onRetryCard,
     onQueueCard,
     onUnqueueCard,
+    isSelected = false,
     cardRef,
     style,
     isDragging = false,
@@ -318,8 +320,7 @@ function ProjectBoardCardSurface(
     card.threadId === null &&
     card.queueOrder === null &&
     onQueueCard !== undefined;
-  const showUnqueue =
-    card.column === "todo" && card.queueOrder !== null && onUnqueueCard !== undefined;
+  const showUnqueue = card.queueOrder !== null && onUnqueueCard !== undefined;
 
   function handleOpenDiff() {
     if (linkedThread === null) return;
@@ -361,11 +362,13 @@ function ProjectBoardCardSurface(
       ? `${providerEntry.displayName} · ${modelLabel}`
       : (modelLabel ?? providerEntry?.displayName ?? null);
 
+  let liveThreadRunning = false;
   let statusDotClass = "bg-muted-foreground/50";
   let statusLabel = gt({ context: "linked thread status" })`Idle`;
   if (liveShell !== null) {
     const rowStatus = resolveSidebarRowStatus(liveShell);
     if (rowStatus === "preparing" || rowStatus === "working") {
+      liveThreadRunning = true;
       statusDotClass = "bg-info";
       statusLabel = gt({ context: "linked thread status" })`Running`;
     } else if (
@@ -382,6 +385,24 @@ function ProjectBoardCardSurface(
     }
   }
 
+  const environmentLabel =
+    useEnvironmentPresentation(environmentId).presentation?.entry.target.label;
+  const showRuntime =
+    liveShell !== null &&
+    (liveThreadRunning ||
+      agentStatus === "running" ||
+      agentStatus === "needs-input" ||
+      agentStatus === "starting");
+  const runtimeLabel =
+    environmentLabel !== undefined
+      ? gt`Running on ${{ environment: environmentLabel }}`
+      : (agentLabel ?? statusLabel);
+  const priorityLabel =
+    card.priority === "high"
+      ? gt`High priority`
+      : card.priority === "medium"
+        ? gt`Medium priority`
+        : gt`Low priority`;
   const cardRefText = formatProjectBoardCardRef(card);
   const firstBlocker = openBlockers[0] ?? null;
   const extraBlockerCount = openBlockers.length > 1 ? openBlockers.length - 1 : 0;
@@ -429,20 +450,22 @@ function ProjectBoardCardSurface(
       {...(!isExiting && canMove ? dragAttributes : undefined)}
       {...(!isExiting && canMove ? dragListeners : undefined)}
       aria-labelledby={isExiting ? undefined : titleId}
+      data-selected={isSelected ? "true" : undefined}
       className={cn(
-        "group/board-card relative flex flex-col gap-2 rounded-lg border border-border/70 [--board-card-surface:var(--card)] bg-(--board-card-surface) p-3 shadow-xs/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "group/board-card relative flex flex-col gap-2.5 rounded-xl border border-border/70 [--board-card-surface:var(--card)] dark:[--board-card-surface:var(--background)] bg-(--board-card-surface) p-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         !isOverlay && !isExiting && "board-card-enter",
         isExiting && "board-card-exit pointer-events-none select-none",
         isShaking && "board-card-shake",
-        !isArchived && PRIORITY_EDGE_CLASS[card.priority],
         isArchived && "opacity-65",
         showReadyBadge &&
           !isArchived &&
-          "[--board-card-surface:color-mix(in_srgb,var(--success)_4%,var(--card))] ring-1 ring-success/50",
+          "[--board-card-surface:color-mix(in_srgb,var(--success)_4%,var(--card))] dark:[--board-card-surface:color-mix(in_srgb,var(--success)_5%,var(--background))] border-success/50",
+        isSelected && "border-primary ring-1 ring-primary",
         !isOverlay &&
           !isDragging &&
           !isExiting &&
-          "transition-[transform,box-shadow] duration-150 hover:-translate-y-px hover:shadow-sm motion-reduce:transition-none",
+          "transition-[transform,box-shadow,border-color] duration-150 ease-out hover:-translate-y-0.5 hover:shadow-md/10 motion-reduce:transition-none motion-reduce:hover:translate-y-0",
+        !isOverlay && !isDragging && !isExiting && !isSelected && "hover:border-border",
         !isExiting && canMove && "cursor-grab touch-none active:cursor-grabbing",
         !isExiting && !canMove && openOnClick && canEdit && "cursor-pointer",
         isDragging && "opacity-40",
@@ -451,21 +474,34 @@ function ProjectBoardCardSurface(
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <span
-            data-testid="project-board-card-ref"
-            className="block font-mono text-2xs leading-tight text-muted-foreground"
-          >
-            {renderHighlightedText(cardRefText, trimmedQuery)}
+          <span className="flex items-center gap-1.5">
+            <span
+              data-testid="project-board-card-ref"
+              className="font-mono text-2xs font-medium uppercase leading-4 tracking-wide text-muted-foreground"
+            >
+              {renderHighlightedText(cardRefText, trimmedQuery)}
+            </span>
+            {card.priority !== "none" ? (
+              <span
+                role="img"
+                aria-label={priorityLabel}
+                data-testid="project-board-card-priority"
+                className={cn("size-1.5 shrink-0 rounded-full", PRIORITY_DOT_CLASS[card.priority])}
+              />
+            ) : null}
           </span>
           <h3
             id={titleId}
-            className="line-clamp-2 text-sm font-medium leading-snug text-foreground break-words"
+            className="mt-1 line-clamp-2 text-sm font-semibold leading-5 text-foreground break-words"
           >
             {renderHighlightedText(card.title, trimmedQuery)}
           </h3>
         </div>
         {!isOverlay ? (
-          <div className="-mt-1 -mr-1 shrink-0" onPointerDown={(event) => event.stopPropagation()}>
+          <div
+            className="-mt-1.5 -mr-1.5 shrink-0"
+            onPointerDown={(event) => event.stopPropagation()}
+          >
             <Menu>
               <SharedTooltipTrigger
                 render={
@@ -614,7 +650,7 @@ function ProjectBoardCardSurface(
       {!isOverlay ? (
         <div
           onPointerDown={(event) => event.stopPropagation()}
-          className="pointer-events-none absolute top-2 right-9 z-10 flex items-center gap-0.5 rounded-md bg-linear-to-r from-transparent via-(--board-card-surface) via-20% to-(--board-card-surface) pl-3 pr-0.5 opacity-0 transition-opacity group-hover/board-card:pointer-events-auto group-hover/board-card:opacity-100 group-focus-within/board-card:pointer-events-auto group-focus-within/board-card:opacity-100 motion-reduce:transition-none"
+          className="pointer-events-none absolute top-2 right-10 z-10 flex items-center gap-0.5 rounded-md bg-linear-to-r from-transparent via-(--board-card-surface) via-20% to-(--board-card-surface) pl-3 pr-0.5 opacity-0 transition-opacity group-hover/board-card:pointer-events-auto group-hover/board-card:opacity-100 group-focus-within/board-card:pointer-events-auto group-focus-within/board-card:opacity-100 motion-reduce:transition-none"
         >
           {showRestoreAction ? (
             <SharedTooltipTrigger
@@ -723,7 +759,7 @@ function ProjectBoardCardSurface(
       {notesPreview.length > 0 ? (
         <p
           data-testid="project-board-card-notes"
-          className="line-clamp-2 text-xs leading-relaxed text-muted-foreground break-words"
+          className="-mt-1 line-clamp-1 text-xs leading-relaxed text-muted-foreground break-words"
         >
           {notesPreview.map((part, index) => (
             <Fragment key={part.line}>
@@ -754,73 +790,30 @@ function ProjectBoardCardSurface(
         </p>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-1.5" data-testid="project-board-card-meta">
-        <ProjectBoardCardStatusPill status={agentStatus} queueRank={queueRank} />
-        {isArchived ? (
-          <Badge variant="secondary" size="sm" data-testid="project-board-card-archived-badge">
-            <T context="board card state">Archived</T>
-          </Badge>
-        ) : null}
-        {showReadyBadge ? (
-          <Badge variant="success" size="sm" data-testid="project-board-card-ready-pill">
-            <T>Ready to review</T>
-          </Badge>
-        ) : null}
-        {firstBlocker !== null ? (
-          <span
-            data-testid="project-board-card-blocked-badge"
-            className="inline-flex max-w-full items-center gap-1 rounded-md border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-2xs font-medium text-warning-foreground"
-          >
-            <BanIcon aria-hidden className="size-3 shrink-0" />
-            <span className="truncate">
-              {extraBlockerCount > 0 ? (
-                <T>
-                  Blocked by <Var>{firstBlockerRef}</Var> · <Var>{firstBlockerColumn}</Var> +
-                  <Var>{extraBlockerCount}</Var>
-                </T>
-              ) : (
-                <T>
-                  Blocked by <Var>{firstBlockerRef}</Var> · <Var>{firstBlockerColumn}</Var>
-                </T>
-              )}
+      <div className="flex min-w-0 flex-col gap-1.5 text-xs text-muted-foreground">
+        <span data-testid="project-board-card-branch" className="flex min-w-0 items-center gap-1.5">
+          <GitBranchIcon aria-hidden className="size-3.5 shrink-0 opacity-80" />
+          <span className="truncate">
+            {card.branch === null ? (
+              <T>No branch yet</T>
+            ) : card.baseBranch !== null ? (
+              <T>
+                <Var>{card.branch}</Var> · from <Var>{card.baseBranch}</Var>
+              </T>
+            ) : (
+              card.branch
+            )}
+          </span>
+          {isReviewWithBranch && !isOverlay && !isExiting ? (
+            <span className="ml-auto shrink-0">
+              <CardDiffStats environmentId={environmentId} cardId={card.id} />
             </span>
-          </span>
-        ) : null}
-        {card.column !== "todo" && milestone !== null ? (
-          <span
-            data-testid="project-board-card-milestone-chip"
-            className="inline-flex max-w-full items-center gap-1 rounded-md border border-border/60 bg-muted/40 px-1.5 py-0.5 text-2xs text-muted-foreground"
-          >
-            <FlagIcon aria-hidden className="size-3 shrink-0" />
-            <span className="truncate">{milestone.name}</span>
-          </span>
-        ) : null}
-        {card.labels.length > 0 ? (
-          <div className="flex flex-wrap gap-1" data-testid="project-board-card-labels">
-            {card.labels.map((label) => {
-              const labelMatches =
-                lowerQuery.length > 0 && label.toLowerCase().includes(lowerQuery);
-              return (
-                <span
-                  key={label}
-                  data-search-match={labelMatches ? "true" : undefined}
-                  className={cn(
-                    "inline-flex max-w-full items-center rounded-full px-1.5 py-0.5 text-2xs font-medium leading-none",
-                    labelColorClass(label),
-                    labelMatches && "ring-1 ring-warning/80",
-                  )}
-                >
-                  <span className="truncate">{label}</span>
-                </span>
-              );
-            })}
-          </div>
-        ) : null}
-        <BoardChecklistProgress items={card.checklist} />
-        {liveShell !== null ? (
+          ) : null}
+        </span>
+        {showRuntime ? (
           <span
             data-testid="project-board-card-agent-badge"
-            className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted/60 px-1.5 py-0.5 text-2xs text-muted-foreground"
+            className="flex min-w-0 items-center gap-1.5"
           >
             {providerEntry !== null ? (
               <ProviderInstanceIcon
@@ -832,59 +825,87 @@ function ProjectBoardCardSurface(
                 size="compact"
                 className="shrink-0"
               />
-            ) : null}
-            {agentLabel !== null ? <span className="truncate">{agentLabel}</span> : null}
-            <span
-              role="img"
-              aria-label={statusLabel}
-              className={cn("inline-block size-2 shrink-0 rounded-full", statusDotClass)}
-            />
+            ) : (
+              <span
+                role="img"
+                aria-label={statusLabel}
+                className={cn(
+                  "ml-1 mr-0.5 inline-block size-2 shrink-0 rounded-full",
+                  statusDotClass,
+                )}
+              />
+            )}
+            <span className="truncate">{runtimeLabel}</span>
           </span>
         ) : null}
-        {project !== null ? (
-          <span
-            data-testid="project-board-card-project-chip"
-            className="inline-flex max-w-full items-center gap-1 rounded-md border border-border/60 bg-muted/40 px-1.5 py-0.5 text-2xs text-muted-foreground"
-          >
-            <ProjectFavicon project={project} className="size-3 shrink-0" />
-            <span className="truncate">{project.title}</span>
-          </span>
+        {!showRuntime &&
+        card.threadId !== null &&
+        (linkedThread !== null || card.launchState !== "failed") ? (
+          <div className="min-w-0">
+            {linkedThread !== null ? (
+              <button
+                type="button"
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={() =>
+                  void navigate({
+                    to: "/$environmentId/$threadId",
+                    params: { environmentId, threadId: linkedThread.id },
+                  })
+                }
+                className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              >
+                <MessageSquareIcon aria-hidden className="size-3.5 shrink-0 opacity-80" />
+                <span className="truncate">{linkedThreadLabel}</span>
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground/75">
+                <MessageSquareIcon aria-hidden className="size-3.5 shrink-0 opacity-60" />
+                <T>Thread unavailable</T>
+              </span>
+            )}
+          </div>
         ) : null}
-        <span className="text-2xs text-muted-foreground/80">
-          <T>
-            updated <Var>{<RelativeTime timestamp={card.updatedAt} />}</Var>
-          </T>
-        </span>
       </div>
 
       {card.launchState === "failed" && card.launchError !== null ? (
         <p
           data-testid="project-board-card-launch-error"
-          className="line-clamp-2 text-2xs text-destructive-foreground"
+          className="line-clamp-2 text-xs text-destructive-foreground"
         >
           {card.launchError}
         </p>
       ) : null}
 
-      {card.branch !== null ? (
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <span
-            data-testid="project-board-card-branch"
-            className="inline-flex max-w-full items-center gap-1.5 font-mono text-2xs text-muted-foreground"
-          >
-            <GitBranchIcon aria-hidden className="size-3 shrink-0 opacity-75" />
-            <span className="truncate">
-              {card.baseBranch !== null ? (
-                <T>
-                  <Var>{card.branch}</Var> · from <Var>{card.baseBranch}</Var>
-                </T>
-              ) : (
-                card.branch
-              )}
-            </span>
-          </span>
-          {isReviewWithBranch && !isOverlay && !isExiting ? (
-            <CardDiffStats environmentId={environmentId} cardId={card.id} />
+      {agentStatus !== null || isArchived || showReadyBadge || firstBlocker !== null ? (
+        <div className="flex flex-wrap items-center gap-1.5" data-testid="project-board-card-meta">
+          <ProjectBoardCardStatusPill status={agentStatus} queueRank={queueRank} />
+          {isArchived ? (
+            <BoardCardPill tone="neutral" data-testid="project-board-card-archived-badge">
+              <ArchiveIcon aria-hidden className="size-3.5 shrink-0" />
+              <T context="board card state">Archived</T>
+            </BoardCardPill>
+          ) : null}
+          {showReadyBadge ? (
+            <BoardCardPill tone="success" dot data-testid="project-board-card-ready-pill">
+              <T>Ready to review</T>
+            </BoardCardPill>
+          ) : null}
+          {firstBlocker !== null ? (
+            <BoardCardPill tone="neutral" data-testid="project-board-card-blocked-badge">
+              <HourglassIcon aria-hidden className="size-3.5 shrink-0" />
+              <span className="truncate">
+                {extraBlockerCount > 0 ? (
+                  <T>
+                    Blocked by <Var>{firstBlockerRef}</Var> · <Var>{firstBlockerColumn}</Var> +
+                    <Var>{extraBlockerCount}</Var>
+                  </T>
+                ) : (
+                  <T>
+                    Blocked by <Var>{firstBlockerRef}</Var> · <Var>{firstBlockerColumn}</Var>
+                  </T>
+                )}
+              </span>
+            </BoardCardPill>
           ) : null}
         </div>
       ) : null}
@@ -976,31 +997,54 @@ function ProjectBoardCardSurface(
         </div>
       ) : null}
 
-      {card.threadId !== null && (linkedThread !== null || card.launchState !== "failed") ? (
-        <div>
-          {linkedThread !== null ? (
-            <button
-              type="button"
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={() =>
-                void navigate({
-                  to: "/$environmentId/$threadId",
-                  params: { environmentId, threadId: linkedThread.id },
-                })
-              }
-              className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      <div
+        className="flex min-w-0 items-end justify-between gap-2"
+        data-testid="project-board-card-footer"
+      >
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          {milestone !== null ? (
+            <span
+              data-testid="project-board-card-milestone-chip"
+              className="inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded-md border border-border px-1.5 text-xs font-medium text-foreground"
             >
-              <MessageSquareIcon aria-hidden className="size-3 shrink-0 opacity-75" />
-              <span className="truncate">{linkedThreadLabel}</span>
-            </button>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground/75">
-              <MessageSquareIcon aria-hidden className="size-3 shrink-0 opacity-60" />
-              <T>Thread unavailable</T>
+              <FlagIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="truncate">{milestone.name}</span>
             </span>
-          )}
+          ) : null}
+          {project !== null ? (
+            <span
+              data-testid="project-board-card-project-chip"
+              className="inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded-md border border-border px-1.5 text-xs text-muted-foreground"
+            >
+              <ProjectFavicon project={project} className="size-3.5 shrink-0" />
+              <span className="truncate">{project.title}</span>
+            </span>
+          ) : null}
+          {card.labels.map((label) => {
+            const labelMatches = lowerQuery.length > 0 && label.toLowerCase().includes(lowerQuery);
+            return (
+              <span
+                key={label}
+                data-testid="project-board-card-label"
+                data-search-match={labelMatches ? "true" : undefined}
+                className={cn(
+                  "inline-flex h-5 max-w-24 items-center rounded-full px-1.5 text-2xs font-medium",
+                  labelColorClass(label),
+                  labelMatches && "ring-1 ring-warning/80",
+                )}
+              >
+                <span className="truncate">{label}</span>
+              </span>
+            );
+          })}
+          <BoardChecklistProgress items={card.checklist} />
         </div>
-      ) : null}
+        <span className="shrink-0 whitespace-nowrap pb-0.5 text-xs text-muted-foreground">
+          <T>
+            Updated <Var>{<RelativeTime timestamp={card.updatedAt} />}</Var>
+          </T>
+        </span>
+      </div>
     </article>
   );
 }

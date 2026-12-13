@@ -103,6 +103,7 @@ import {
   useCopyBoardMarkdown,
   useReviewBoardCard,
   useSaveBoardCard,
+  useNotifyQueuedStart,
 } from "./ProjectBoardShared";
 import { useStartBoardCard } from "./useStartBoardCard";
 
@@ -278,6 +279,7 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
   const { markReviewed, markDone } = useReviewBoardCard(environmentId);
   const { setArchived, archiveAllDone } = useArchiveBoardCard(environmentId);
   const moveCard = useAtomCommand(projectBoardEnvironment.moveCard);
+  const notifyQueuedStart = useNotifyQueuedStart();
   const deleteCard = useAtomCommand(projectBoardEnvironment.deleteCard);
   const { shakingCardId, notifyBlocked } = useBlockedMoveFeedback();
   const copyBoard = useCopyBoardMarkdown({
@@ -535,7 +537,9 @@ export function AllProjectsBoardPage(props: { readonly environmentId: string }) 
         title: gt`Could not move card`,
         description: commandErrorMessage(result, gt`Failed to move card.`),
       });
+      return;
     }
+    if (column === "building") notifyQueuedStart(result.value);
   }
 
   async function handleConfirmDelete() {

@@ -79,16 +79,16 @@ export function boardThreadActivity(
   };
 }
 
-/** 1-based queue rank per project for queued To do cards, ordered by `queueOrder` ascending. */
+/** 1-based queue rank per project for queued cards (To do starts and retries), by `queueOrder`. */
 export function computeQueueRanksByCardId(
-  cards: Iterable<Pick<ProjectBoardCard, "id" | "projectId" | "column" | "queueOrder">>,
+  cards: Iterable<Pick<ProjectBoardCard, "id" | "projectId" | "queueOrder">>,
 ): ReadonlyMap<ProjectBoardCardId, number> {
   const byProject = new Map<
     ProjectId,
     Array<{ readonly id: ProjectBoardCardId; readonly order: number }>
   >();
   for (const card of cards) {
-    if (card.column !== "todo" || card.queueOrder === null) continue;
+    if (card.queueOrder === null) continue;
     const list = byProject.get(card.projectId);
     const entry = { id: card.id, order: card.queueOrder };
     if (list !== undefined) {

@@ -427,6 +427,14 @@ export class ProjectBoardCardsRepository extends Context.Service<
       readonly cardId: ProjectBoardCardId;
       readonly updatedAt: string;
     }) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    /**
+     * Puts the card at the end of its project's queue wherever it is (a To do card waiting to
+     * start, or a failed card waiting to retry). A card already queued keeps its place.
+     */
+    readonly enqueueCard: (input: {
+      readonly cardId: ProjectBoardCardId;
+      readonly updatedAt: string;
+    }) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
     readonly setConcurrencyLimit: (input: {
       readonly projectId: ProjectId;
       readonly defaultPrefix: ProjectBoardCardPrefix;
@@ -1147,7 +1155,8 @@ const make = Effect.gen(function* () {
     Result: ProjectBoardCardRow,
     execute: (card) => sql`
       UPDATE project_board_cards
-      SET launch_state = 'pending', launch_error = NULL, updated_at = ${card.updatedAt}
+      SET launch_state = 'pending', launch_error = NULL, queue_order = NULL,
+        updated_at = ${card.updatedAt}
       WHERE card_id = ${card.cardId} AND launch_state = 'failed'
       RETURNING ${cardColumns}
     `,
@@ -1718,6 +1727,7 @@ const make = Effect.gen(function* () {
             SET
               building_since = ${row.updatedAt},
               send_counter = send_counter + 1,
+              queue_order = NULL,
               updated_at = ${row.updatedAt}
             WHERE card_id = ${row.cardId}
             RETURNING ${cardColumns}
@@ -1822,6 +1832,31 @@ const make = Effect.gen(function* () {
         return yield* attachBlockersOption(updated);
       },
       Effect.mapError(toSqlOrDecodeError("unqueueCard")),
+    ),
+    enqueueCard: Effect.fn("ProjectBoardCardsRepository.enqueueCard")(
+      function* (input) {
+        const updated = yield* SqlSchema.findOneOption({
+          Request: Schema.Struct({
+            cardId: ProjectBoardCardId,
+            updatedAt: Schema.String,
+          }),
+          Result: ProjectBoardCardRow,
+          execute: (row) => sql`
+            UPDATE project_board_cards
+            SET
+              queue_order = COALESCE(queue_order, (
+                SELECT COALESCE(MAX(other.queue_order), 0) + 1
+                FROM project_board_cards AS other
+                WHERE other.project_id = project_board_cards.project_id
+              )),
+              updated_at = ${row.updatedAt}
+            WHERE card_id = ${row.cardId}
+            RETURNING ${cardColumns}
+          `,
+        })(input);
+        return yield* attachBlockersOption(updated);
+      },
+      Effect.mapError(toSqlOrDecodeError("enqueueCard")),
     ),
     setConcurrencyLimit: Effect.fn("ProjectBoardCardsRepository.setConcurrencyLimit")(
       function* ({ projectId, defaultPrefix, limit }) {

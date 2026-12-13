@@ -9253,6 +9253,10 @@
   "6b0458faf9a0a39a": "Em execução",
   "281abb40310e90ac": "Aguardando entrada",
   "7486307de17363eb": "Com erro",
+  "dc2fb30597509b45": ["Executando em ", ["environment"]],
+  "912406d43ab5e5f1": "Prioridade alta",
+  "62f5b99f0fb1c6c9": "Prioridade média",
+  "6ad013d5d6b95c8c": "Prioridade baixa",
   "7c8ec03b08eeb8d8": ["Bloqueado por ", ["ref"], " (", ["column"], ") +", ["count"]],
   "4ae2b116d49ff5da": ["Bloqueado por ", ["ref"], " (", ["column"], ")"],
   "9271f6464e102e5a": "Iniciar thread",
@@ -9290,6 +9294,18 @@
       "v": "v"
     }
   ],
+  "4881304ce35a3bcc": "Ainda sem branch",
+  "b10625d4e54793ec": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · de ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "1d72cc9cf08ab0d4": "Arquivado",
   "739ddc8af3f10901": "Pronto para revisão",
   "61952892d83845a5": [
@@ -9321,21 +9337,10 @@
       "v": "v"
     }
   ],
-  "23a8bc6d282c6b72": [
-    "atualizado ",
+  "960c52b8d97eea57": [
+    "Atualizado ",
     {
       "i": 1,
-      "v": "v"
-    }
-  ],
-  "b10625d4e54793ec": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · de ",
-    {
-      "i": 2,
       "v": "v"
     }
   ],
@@ -9453,6 +9458,8 @@
       }
     ]
   ],
+  "860cf6bcd98674b9": [["cardRef"], " na fila"],
+  "7710559d120ee476": "Este projeto atingiu o limite de agentes em execução. O cartão começa quando um terminar.",
   "b2d83953d528135f": "Não foi possível remover o worktree",
   "ca2d41c5538eab57": "Falha ao remover o worktree.",
   "6de5c6209ed9171a": "Worktree removido",
@@ -9556,7 +9563,9 @@
   "626ac31c433b9a4c": "Aguardando resposta",
   "2e40bd10322d7191": "Falhou",
   "3fe9728594a7340c": "Limpar filtros",
+  "7baa5b6ec90f9dab": "Iniciar todos",
   "6c0a7356da0477e1": "Solte cartões aqui",
+  "fc443ff8127454dc": "Arraste para Construindo para iniciar",
   "325f8edb75816618": [
     "Ocultar arquivados (",
     {

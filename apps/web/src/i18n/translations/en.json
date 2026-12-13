@@ -9070,6 +9070,10 @@
   "6b0458faf9a0a39a": "Running",
   "281abb40310e90ac": "Waiting for input",
   "7486307de17363eb": "Errored",
+  "dc2fb30597509b45": ["Running on ", ["environment"]],
+  "912406d43ab5e5f1": "High priority",
+  "62f5b99f0fb1c6c9": "Medium priority",
+  "6ad013d5d6b95c8c": "Low priority",
   "7c8ec03b08eeb8d8": ["Blocked by ", ["ref"], " (", ["column"], ") +", ["count"]],
   "4ae2b116d49ff5da": ["Blocked by ", ["ref"], " (", ["column"], ")"],
   "9271f6464e102e5a": "Start thread",
@@ -9107,6 +9111,18 @@
       "v": "v"
     }
   ],
+  "4881304ce35a3bcc": "No branch yet",
+  "b10625d4e54793ec": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · from ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "1d72cc9cf08ab0d4": "Archived",
   "739ddc8af3f10901": "Ready to review",
   "61952892d83845a5": [
@@ -9138,21 +9154,10 @@
       "v": "v"
     }
   ],
-  "23a8bc6d282c6b72": [
-    "updated ",
+  "960c52b8d97eea57": [
+    "Updated ",
     {
       "i": 1,
-      "v": "v"
-    }
-  ],
-  "b10625d4e54793ec": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · from ",
-    {
-      "i": 2,
       "v": "v"
     }
   ],
@@ -9270,6 +9275,8 @@
       }
     ]
   ],
+  "860cf6bcd98674b9": [["cardRef"], " queued"],
+  "7710559d120ee476": "This project is at its limit of running agents. The card starts when one finishes.",
   "b2d83953d528135f": "Could not remove worktree",
   "ca2d41c5538eab57": "Failed to remove worktree.",
   "6de5c6209ed9171a": "Worktree removed",
@@ -9373,7 +9380,9 @@
   "626ac31c433b9a4c": "Needs input",
   "2e40bd10322d7191": "Failed",
   "3fe9728594a7340c": "Clear filters",
+  "7baa5b6ec90f9dab": "Start all",
   "6c0a7356da0477e1": "Drop cards here",
+  "fc443ff8127454dc": "Drag to Building to start",
   "325f8edb75816618": [
     "Hide archived (",
     {
