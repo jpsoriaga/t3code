@@ -116,6 +116,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "usage.period.week",
   "usage.period.month",
   "usage.period.quarter",
+  "board.open",
   "board.newCard",
   "board.search",
   ...MODEL_PICKER_KEYBINDING_COMMANDS,

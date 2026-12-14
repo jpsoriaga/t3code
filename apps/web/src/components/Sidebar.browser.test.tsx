@@ -68,7 +68,7 @@ import type { Project } from "../types";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
-import { SidebarProvider, useSidebar } from "./ui/sidebar";
+import { Sidebar as UiSidebar, SidebarProvider, useSidebar } from "./ui/sidebar";
 
 vi.mock(import("../state/olderSettledShelf"), async (original) => {
   const actual = await original();
@@ -92,6 +92,7 @@ vi.mock(import("../state/server"), async (original) => {
     { key: "mod+1", command: "thread.jump.1" },
     { key: "mod+2", command: "thread.jump.2" },
     { key: "mod+shift+[", command: "thread.previous" },
+    { key: "mod+alt+shift+b", command: "board.open", when: "!terminalFocus" },
   ]);
   return { ...(await original()), primaryServerKeybindingsAtom: Atom.make(keybindings) };
 });
@@ -1621,5 +1622,90 @@ describe("sidebar board section", () => {
 
     await userEvent.click(screen.getByTestId("sidebar-board-header"));
     await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/board/local"));
+  });
+
+  it("opens the all-projects or active project board from the header button and shortcut", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+
+    const alpha = project("alpha");
+    const alphaThread = makeThreadFixture({
+      environmentId: EnvironmentId.make("local"),
+      id: ThreadId.make("thread-alpha"),
+      projectId: alpha.id,
+      title: "Alpha thread",
+    });
+    vi.mocked(usePrimaryEnvironmentId).mockReturnValue(EnvironmentId.make("local"));
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([EnvironmentId.make("local")]);
+    vi.mocked(useProjects).mockReturnValue([alpha]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([alphaThread]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: null,
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn(),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/" },
+    );
+
+    const openBoardButton = screen.getByRole("button", { name: "Open board" });
+    await expect.element(openBoardButton).toBeInTheDocument();
+    await userEvent.click(openBoardButton);
+    await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/board/local"));
+
+    const alphaThreadRef = scopeThreadRef(alpha.environmentId, alphaThread.id);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: alphaThreadRef });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: alphaThread,
+      defaultProjectRef: scopeProjectRef(alpha.environmentId, alpha.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn(),
+      routeDraftId: null,
+      routeThreadRef: alphaThreadRef,
+    });
+
+    await screen.rerender(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Open board" }));
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.pathname).toBe("/board/local/alpha"),
+    );
+
+    await screen.router!.navigate({ to: "/" });
+    await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/"));
+    await screen.rerender(
+      <SidebarProvider key="collapsed" defaultOpen={false}>
+        <UiSidebar collapsible="offcanvas">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </UiSidebar>
+      </SidebarProvider>,
+    );
+    expect(
+      screen.container
+        .querySelector('[data-slot="sidebar-wrapper"]')
+        ?.getAttribute("data-sidebar-state"),
+    ).toBe("collapsed");
+
+    const mod = isMacPlatform(navigator.platform) ? "Meta" : "Control";
+    await userEvent.keyboard(`{${mod}>}{Alt>}{Shift>}b{/Shift}{/Alt}{/${mod}}`);
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.pathname).toBe("/board/local/alpha"),
+    );
   });
 });

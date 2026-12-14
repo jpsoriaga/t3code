@@ -567,6 +567,7 @@ const LATE_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "view.reopenClosed": msg("Reopen Closed Tab"),
   "preview.focusUrl": msg("Preview: Focus URL"),
   "preview.find": msg("Preview: Find on Page"),
+  "board.open": msg("Board: Open Board"),
   "board.newCard": msg("Board: New Card"),
   "board.search": msg("Board: Search"),
 };

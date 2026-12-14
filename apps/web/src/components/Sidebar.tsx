@@ -1390,12 +1390,43 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const closeMobileSidebarForBoard = useStableCallback(() => {
     if (isMobile) setOpenMobile(false);
   });
+  const navigateToProjectBoard = useStableCallback(
+    (target: { readonly environmentId: string; readonly projectId: string }) => {
+      closeMobileSidebarForBoard();
+      void router.navigate({
+        to: "/board/$environmentId/$projectId",
+        params: { environmentId: target.environmentId, projectId: target.projectId },
+      });
+    },
+  );
   const openProjectBoard = useStableCallback((group: SidebarProjectSnapshot) => {
-    if (isMobile) setOpenMobile(false);
     const target = resolveProjectBoardTarget(group);
+    navigateToProjectBoard({ environmentId: target.environmentId, projectId: target.id });
+  });
+  const viewedThreadForBoard = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
+  const activeBoardProjectTarget =
+    viewedThreadForBoard && viewedThreadForBoard.projectId.length > 0
+      ? {
+          environmentId: viewedThreadForBoard.environmentId,
+          projectId: viewedThreadForBoard.projectId,
+        }
+      : activeBoardRoute?.kind === "project"
+        ? {
+            environmentId: activeBoardRoute.environmentId,
+            projectId: activeBoardRoute.projectId,
+          }
+        : null;
+  const boardAvailable = activeBoardProjectTarget !== null || allBoardsEnvironmentId !== null;
+  const openBoardFromContext = useStableCallback(() => {
+    if (activeBoardProjectTarget !== null) {
+      navigateToProjectBoard(activeBoardProjectTarget);
+      return;
+    }
+    if (allBoardsEnvironmentId === null) return;
+    closeMobileSidebarForBoard();
     void router.navigate({
-      to: "/board/$environmentId/$projectId",
-      params: { environmentId: target.environmentId, projectId: target.id },
+      to: "/board/$environmentId",
+      params: { environmentId: allBoardsEnvironmentId },
     });
   });
   const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
@@ -3178,6 +3209,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         platform: navigator.platform,
         context: threadShortcutContext(routeThreadRef),
       });
+      if (capture && command === "board.open") {
+        if (!boardAvailable || blockConfirmationShortcut(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        openBoardFromContext();
+        return;
+      }
       const navigateToRowKey = (targetRowKey: string | null) => {
         if (!targetRowKey) return false;
         const targetDraftId = draftIdByRowKey.get(targetRowKey);
@@ -3218,10 +3256,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       window.removeEventListener("keydown", onBubbleKeyDown);
     };
   }, [
+    boardAvailable,
     draftIdByRowKey,
     keybindings,
     navigateToDraft,
     navigateToThread,
+    openBoardFromContext,
     orderedRowKeys,
     routeRowKey,
     routeThreadRef,
@@ -3273,6 +3313,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     openCommandPalette({ open: "new-thread-in" });
   };
 
+  const openBoardShortcutLabel = shortcutLabelForCommand(keybindings, "board.open");
   const newThreadShortcutLabel =
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (shouldCreateNewThreadInCurrentProject(false, scopeGroups.length, projectGroups.length)
@@ -3570,6 +3611,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   </ComboboxPopup>
                 </Combobox>
               }
+              onOpenBoard={openBoardFromContext}
+              boardAvailable={boardAvailable}
+              openBoardShortcutLabel={openBoardShortcutLabel}
               onNewThread={handleNewThreadClick}
               newThreadDisabled={projects.length === 0}
               newThreadShortcutLabel={newThreadShortcutLabel}
