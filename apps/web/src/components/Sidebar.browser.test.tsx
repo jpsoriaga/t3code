@@ -1571,7 +1571,7 @@ describe("sidebar thread card layout", () => {
 });
 
 describe("sidebar board button", () => {
-  it("opens the all-projects or active project board from the header button and shortcut", async () => {
+  it("opens the one board from the header button and shortcut, also from a thread", async () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
@@ -1631,9 +1631,7 @@ describe("sidebar board button", () => {
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Open board" }));
-    await vi.waitFor(() =>
-      expect(screen.router!.state.location.pathname).toBe("/board/local/alpha"),
-    );
+    await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/board/local"));
 
     await screen.router!.navigate({ to: "/" });
     await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/"));
@@ -1652,8 +1650,6 @@ describe("sidebar board button", () => {
 
     const mod = isMacPlatform(navigator.platform) ? "Meta" : "Control";
     await userEvent.keyboard(`{${mod}>}{Alt>}{Shift>}b{/Shift}{/Alt}{/${mod}}`);
-    await vi.waitFor(() =>
-      expect(screen.router!.state.location.pathname).toBe("/board/local/alpha"),
-    );
+    await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/board/local"));
   });
 });

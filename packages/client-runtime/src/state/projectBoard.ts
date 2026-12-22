@@ -155,5 +155,15 @@ export function createProjectBoardEnvironmentAtoms<R, E>(
       label: "environment-data:project-board:delete-card",
       tag: WS_METHODS.projectBoardDeleteCard,
     }),
+    addPicture: createEnvironmentRpcCommand(runtime, {
+      ...options,
+      label: "environment-data:project-board:add-picture",
+      tag: WS_METHODS.projectBoardAddPicture,
+    }),
+    removePicture: createEnvironmentRpcCommand(runtime, {
+      ...options,
+      label: "environment-data:project-board:remove-picture",
+      tag: WS_METHODS.projectBoardRemovePicture,
+    }),
   };
 }

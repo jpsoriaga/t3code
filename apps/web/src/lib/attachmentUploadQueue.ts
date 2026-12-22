@@ -143,13 +143,13 @@ function deletePendingUpload(environmentId: EnvironmentId, attachmentId: string)
   });
 }
 
-function uploadBytes(input: {
+export function uploadBytes(input: {
   readonly url: string;
   readonly file: File;
   readonly mimeType: string;
   readonly signal: AbortSignal;
-  readonly onProgress: (progress: number) => void;
-  readonly onTransportFailure: () => void;
+  readonly onProgress?: (progress: number) => void;
+  readonly onTransportFailure?: () => void;
 }): Promise<void> {
   const xhr = new XMLHttpRequest();
   return new Promise<void>((resolve, reject) => {
@@ -158,7 +158,7 @@ function uploadBytes(input: {
     xhr.setRequestHeader("Content-Type", input.mimeType);
     xhr.upload.addEventListener("progress", (event) => {
       if (event.lengthComputable && event.total > 0) {
-        input.onProgress(event.loaded / event.total);
+        input.onProgress?.(event.loaded / event.total);
       }
     });
     xhr.addEventListener("load", () => {
@@ -169,11 +169,11 @@ function uploadBytes(input: {
       }
     });
     xhr.addEventListener("error", () => {
-      input.onTransportFailure();
+      input.onTransportFailure?.();
       reject(new Error(m(msg("Upload failed"))));
     });
     xhr.addEventListener("timeout", () => {
-      input.onTransportFailure();
+      input.onTransportFailure?.();
       reject(new Error(m(msg("Upload timed out"))));
     });
     xhr.addEventListener("abort", () => reject(new Error(m(msg("Upload cancelled")))));

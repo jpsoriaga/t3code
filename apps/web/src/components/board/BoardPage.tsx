@@ -20,7 +20,7 @@ import {
   applyProjectBoardMoves,
   placeProjectBoardCard,
 } from "@t3tools/client-runtime/state/project-board";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   EnvironmentId,
   PROJECT_BOARD_CARD_TITLE_MAX_LENGTH,
@@ -30,9 +30,9 @@ import {
   type ProjectBoardCardId,
   type ProjectBoardColumn,
   type ProjectBoardMoveCardInput,
+  type ProjectBoardPicture,
   type ProjectBoardUpdateCardInput,
 } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 import { SearchIcon } from "lucide-react";
@@ -42,11 +42,12 @@ import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
-import { Select, SelectItem, SelectPopup, SelectTrigger } from "~/components/ui/select";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { toastManager } from "~/components/ui/toast";
 import { isElectron } from "~/env";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
 import { useProjects } from "~/state/entities";
 import { projectBoardEnvironment } from "~/state/projectBoard";
@@ -58,8 +59,8 @@ import { BoardCardDialog } from "./BoardCardDialog";
 import { BoardColumn } from "./BoardColumn";
 import { boardCollisionDetection, boardDropTarget, columnOfDroppable } from "./boardDnd";
 import { BOARD_COLUMN_LABELS } from "./boardLabels";
+import { uploadBoardPicture } from "./boardPictures";
 
-const ALL_PROJECTS = "all";
 const NullableProjectId = Schema.NullOr(ProjectId);
 const KEYBOARD_CODES = { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] };
 
@@ -73,21 +74,15 @@ function isBelow(event: DragOverEvent | DragEndEvent): boolean {
   );
 }
 
-/** One project's board, or every project's when `projectId` is null. */
-export function BoardPage(props: {
-  readonly environmentId: string;
-  readonly projectId: string | null;
-}) {
+/** The one board, with every project's cards. */
+export function BoardPage(props: { readonly environmentId: string }) {
   const gt = useGT();
   const m = useMessages();
-  const navigate = useNavigate();
   const environmentId = EnvironmentId.make(props.environmentId);
   const projects = useProjects()
     .filter((project) => project.environmentId === environmentId)
     .toSorted((left, right) => left.title.localeCompare(right.title));
   const projectsById = new Map(projects.map((project) => [project.id, project]));
-  const boardProject =
-    props.projectId === null ? null : (projectsById.get(ProjectId.make(props.projectId)) ?? null);
 
   const query = useEnvironmentQuery(projectBoardEnvironment.cards({ environmentId, input: {} }));
   const pendingMoves = useAtomValue(projectBoardEnvironment.pendingMoves(environmentId));
@@ -96,8 +91,11 @@ export function BoardPage(props: {
   const updateCard = useAtomCommand(projectBoardEnvironment.updateCard);
   const moveCard = useAtomCommand(projectBoardEnvironment.moveCard);
   const deleteCard = useAtomCommand(projectBoardEnvironment.deleteCard);
+  const addPicture = useAtomCommand(projectBoardEnvironment.addPicture);
+  const removePicture = useAtomCommand(projectBoardEnvironment.removePicture);
 
   const [search, setSearch] = useState("");
+  const [pickedFilter, setPickedFilter] = useState<ProjectId | null>(null);
   const [openCardId, setOpenCardId] = useState<ProjectBoardCardId | null>(null);
   const [adding, setAdding] = useState<{ column: ProjectBoardColumn; text: string } | null>(null);
   const [draggedId, setDraggedId] = useState<string | null>(null);
@@ -107,26 +105,27 @@ export function BoardPage(props: {
     null,
     NullableProjectId,
   );
-  const newCardProjectId =
-    props.projectId !== null
-      ? (boardProject?.id ?? null)
-      : lastProjectId !== null && projectsById.has(lastProjectId)
-        ? lastProjectId
-        : (projects[0]?.id ?? null);
 
   const allCards = applyProjectBoardMoves(query.data?.cards ?? [], pendingMoves);
+  const projectIdsWithCards = new Set(allCards.map((card) => card.projectId));
+  const filterProjects = projects.filter((project) => projectIdsWithCards.has(project.id));
+  // A filter whose project has no cards left has no icon to turn it off with.
+  const filterId = filterProjects.find((project) => project.id === pickedFilter)?.id ?? null;
+  const newCardProjectId =
+    filterId ??
+    (lastProjectId !== null && projectsById.has(lastProjectId)
+      ? lastProjectId
+      : (projects[0]?.id ?? null));
   const needle = search.trim().toLowerCase();
   const boardCards = allCards.filter(
     (card) =>
-      (props.projectId === null || card.projectId === props.projectId) &&
+      (filterId === null || card.projectId === filterId) &&
       `${card.ref}\n${card.title}\n${card.notes}`.toLowerCase().includes(needle),
   );
   const shownCards =
     dragPreview === null ? boardCards : placeProjectBoardCard(boardCards, dragPreview);
   const draggedCard = shownCards.find((card) => card.id === draggedId);
   const openCard = allCards.find((card) => card.id === openCardId);
-  const cardProject = (card: ProjectBoardCard) =>
-    props.projectId === null ? (projectsById.get(card.projectId) ?? null) : null;
 
   function reportFailure(
     title: string,
@@ -145,6 +144,7 @@ export function BoardPage(props: {
     if (adding === null || newCardProjectId === null || text === "") return;
     const { column } = adding;
     setAdding({ column, text: "" });
+    setLastProjectId(newCardProjectId);
     const result = await createCard({
       environmentId,
       input: {
@@ -182,6 +182,24 @@ export function BoardPage(props: {
     if (result._tag !== "Failure") return true;
     reportFailure(gt`Could not delete card`, result);
     return false;
+  }
+
+  async function addCardPicture(cardId: ProjectBoardCardId, file: File): Promise<void> {
+    const upload = await settlePromise(() => uploadBoardPicture(environmentId, file));
+    const result =
+      upload._tag === "Failure"
+        ? upload
+        : await addPicture({ environmentId, input: { cardId, picture: upload.value } });
+    if (result._tag === "Failure") reportFailure(gt`Could not add picture`, result);
+  }
+
+  async function removeCardPicture(cardId: ProjectBoardCardId, picture: ProjectBoardPicture) {
+    const confirmed = await readLocalApi()?.dialogs.confirm(
+      gt`Remove this picture? This cannot be undone.`,
+    );
+    if (!confirmed) return;
+    const result = await removePicture({ environmentId, input: { cardId, pictureId: picture.id } });
+    if (result._tag === "Failure") reportFailure(gt`Could not remove picture`, result);
   }
 
   const sensors = useSensors(
@@ -249,45 +267,42 @@ export function BoardPage(props: {
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
         <WorkspacePageHeader electron={isElectron}>
-          <h1 className="min-w-0 [-webkit-app-region:no-drag]">
-            <Select
-              value={props.projectId ?? ALL_PROJECTS}
-              onValueChange={(value) => {
-                if (value === null) return;
-                void (value === ALL_PROJECTS
-                  ? navigate({ to: "/board/$environmentId", params: { environmentId } })
-                  : navigate({
-                      to: "/board/$environmentId/$projectId",
-                      params: { environmentId, projectId: value },
-                    }));
-              }}
-            >
-              <SelectTrigger variant="ghost" size="sm" data-testid="board-project-switcher">
-                <span className="flex min-w-0 items-center gap-2 text-foreground">
-                  {boardProject !== null ? (
-                    <ProjectFavicon project={boardProject} className="size-4 shrink-0" />
-                  ) : null}
-                  <span className="truncate font-semibold">
-                    {props.projectId === null ? gt`All projects` : boardProject?.title}
-                  </span>
-                </span>
-              </SelectTrigger>
-              <SelectPopup alignItemWithTrigger={false}>
-                <SelectItem value={ALL_PROJECTS}>
-                  <T>All projects</T>
-                </SelectItem>
-                {projects.map((project) => (
-                  <SelectItem key={project.id} value={project.id}>
-                    <span className="flex min-w-0 items-center gap-2">
-                      <ProjectFavicon project={project} className="size-4 shrink-0" />
-                      <span className="truncate">{project.title}</span>
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
+          <h1 className="shrink-0 font-semibold">
+            <T>Board</T>
           </h1>
-          <div className="ml-auto w-52 min-w-28 shrink [-webkit-app-region:no-drag]">
+          <div
+            role="group"
+            aria-label={gt`Filter by project`}
+            className="flex min-w-0 gap-1 overflow-x-auto [-webkit-app-region:no-drag] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {filterProjects.map((project) => (
+              <SharedTooltipTrigger
+                key={project.id}
+                side="bottom"
+                label={project.title}
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={project.title}
+                    aria-pressed={filterId === project.id}
+                    data-pressed={filterId === project.id ? "" : undefined}
+                    onClick={() => setPickedFilter(filterId === project.id ? null : project.id)}
+                  />
+                }
+              >
+                <span
+                  className={cn(
+                    "flex",
+                    filterId !== null && filterId !== project.id && "opacity-40",
+                  )}
+                >
+                  <ProjectFavicon project={project} className="size-4 shrink-0" />
+                </span>
+              </SharedTooltipTrigger>
+            ))}
+          </div>
+          <div className="ml-auto w-52 min-w-28 shrink-99 [-webkit-app-region:no-drag]">
             <InputGroup>
               <InputGroupAddon>
                 <SearchIcon aria-hidden />
@@ -333,7 +348,7 @@ export function BoardPage(props: {
                         <BoardCard
                           key={card.id}
                           card={card}
-                          project={cardProject(card)}
+                          project={projectsById.get(card.projectId)}
                           canEdit={canEdit}
                           onOpen={() => setOpenCardId(card.id)}
                         />
@@ -344,9 +359,13 @@ export function BoardPage(props: {
                         text={adding.text}
                         onTextChange={(text) => setAdding({ column, text })}
                         cardCount={cards.length}
-                        projects={props.projectId === null ? projects : null}
+                        projects={projects}
                         projectId={newCardProjectId}
-                        onProjectChange={setLastProjectId}
+                        onProjectChange={(projectId) => {
+                          setLastProjectId(projectId);
+                          // Under another project's filter the new card would be hidden.
+                          setPickedFilter(null);
+                        }}
                         onSave={() => void addCard()}
                         onClose={() => setAdding(null)}
                       />
@@ -363,7 +382,10 @@ export function BoardPage(props: {
             <DragOverlay dropAnimation={null}>
               {draggedCard !== undefined ? (
                 <div className="rounded-lg bg-background shadow-lg">
-                  <BoardCardFace card={draggedCard} project={cardProject(draggedCard)} />
+                  <BoardCardFace
+                    card={draggedCard}
+                    project={projectsById.get(draggedCard.projectId)}
+                  />
                 </div>
               ) : null}
             </DragOverlay>
@@ -374,10 +396,13 @@ export function BoardPage(props: {
       {openCard !== undefined ? (
         <BoardCardDialog
           key={openCard.id}
+          environmentId={environmentId}
           card={openCard}
           projects={projects}
           canEdit={canEdit}
           onSave={(patch) => saveCard(openCard.id, patch)}
+          onAddPicture={(file) => addCardPicture(openCard.id, file)}
+          onRemovePicture={(picture) => void removeCardPicture(openCard.id, picture)}
           onDelete={() => removeCard(openCard)}
           onClose={() => setOpenCardId(null)}
         />

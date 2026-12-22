@@ -188,6 +188,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.projectBoardUpdateCard]: "project-board",
   [WS_METHODS.projectBoardMoveCard]: "project-board",
   [WS_METHODS.projectBoardDeleteCard]: "project-board",
+  [WS_METHODS.projectBoardAddPicture]: "project-board",
+  [WS_METHODS.projectBoardRemovePicture]: "project-board",
   [WS_METHODS.projectBoardSubscribeChanges]: "project-board",
   [WS_METHODS.sourceControlLookupRepository]: "source-control",
   [WS_METHODS.sourceControlCloneRepository]: "source-control",

@@ -1,6 +1,6 @@
 # Updating this fork
 
-This fork (`jpsoriaga/t3code`) adds a simple to-do board per project on top of upstream
+This fork (`jpsoriaga/t3code`) adds one simple to-do board for all projects on top of upstream
 [`pingdotgg/t3code`](https://github.com/pingdotgg/t3code). The installed app has auto-updates
 off, so it only changes when you rebuild it.
 
@@ -36,9 +36,12 @@ tail -20 ~/.t3/fork-install.log
 ## Database safety
 
 Your data stays in `~/.t3/userdata`, shared with the official app. The board tables
-(`project_board_cards`, `project_board_projects`) are created and altered at server start with
+(`project_board_cards`, `project_board_projects`, `project_board_card_pictures`) are created and altered at server start with
 `IF NOT EXISTS` and column checks, outside upstream's numbered migrations, so upstream migrations
 never clash with them. Tables and columns from earlier, larger boards stay in place but are unused.
+
+Pictures in notes are files named `attachments/board-<card id>-…`; the database only holds references.
+Deleting a picture or its card deletes the file.
 
 The first start of this build copies each card's saved prompt and checklist into its notes, once per
 card and in a transaction. The original columns keep their values.

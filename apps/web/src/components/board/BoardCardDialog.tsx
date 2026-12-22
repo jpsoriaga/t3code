@@ -2,13 +2,20 @@ import {
   PROJECT_BOARD_CARD_NOTES_MAX_LENGTH,
   PROJECT_BOARD_CARD_TITLE_MAX_LENGTH,
   PROJECT_BOARD_PRIORITIES,
+  type EnvironmentId,
   type ProjectBoardCard,
+  type ProjectBoardPicture,
   type ProjectBoardUpdateCardInput,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
-import { CheckIcon, CopyIcon, Trash2Icon } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { CheckIcon, CopyIcon, ImagePlusIcon, Trash2Icon } from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState, type ClipboardEvent } from "react";
 
+import {
+  clipboardHtmlImageContent,
+  normalizeComposerImageFileMimeType,
+  shouldHandleComposerAttachmentPaste,
+} from "~/components/chat/composerAttachmentFiles";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -18,21 +25,29 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger } from "~/components/ui/select";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Textarea } from "~/components/ui/textarea";
+import { toastManager } from "~/components/ui/toast";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import type { Project } from "~/types";
+import { BoardCardPictures } from "./BoardCardPictures";
 import { BOARD_PRIORITY_LABELS } from "./boardLabels";
+import { BOARD_PICTURE_ACCEPT, boardPictureRejection } from "./boardPictures";
 import { BoardPriorityIcon } from "./BoardPriorityIcon";
-import { BoardProjectSelect } from "./BoardProjectSelect";
+import { BoardProjectSelect } from "./BoardProject";
 
 const AUTOSAVE_DELAY_MS = 400;
 
 export function BoardCardDialog(props: {
+  readonly environmentId: EnvironmentId;
   readonly card: ProjectBoardCard;
   readonly projects: ReadonlyArray<Project>;
   readonly canEdit: boolean;
   /** Resolves false when the change could not be saved. */
   readonly onSave: (patch: Omit<ProjectBoardUpdateCardInput, "cardId">) => Promise<boolean>;
+  /** Uploads one accepted file and adds it to the card; reports its own failure. */
+  readonly onAddPicture: (file: File) => Promise<void>;
+  readonly onRemovePicture: (picture: ProjectBoardPicture) => void;
   /** Asks first; resolves true once the card is gone. */
   readonly onDelete: () => Promise<boolean>;
   readonly onClose: () => void;
@@ -44,6 +59,9 @@ export function BoardCardDialog(props: {
   const latestRef = useRef(draft);
   const savedRef = useRef(draft);
   const timerRef = useRef<number | undefined>(undefined);
+  const pictureInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploading, setUploading] = useState(0);
+  const [dropping, setDropping] = useState(false);
   const { copyToClipboard, isCopied } = useCopyToClipboard();
 
   async function saveDraft(): Promise<boolean> {
@@ -72,6 +90,43 @@ export function BoardCardDialog(props: {
     timerRef.current = window.setTimeout(() => void saveDraft(), AUTOSAVE_DELAY_MS);
   }
 
+  async function addPictures(picked: Iterable<File>) {
+    if (!canEdit) return;
+    const files = Array.from(picked, normalizeComposerImageFileMimeType);
+    const accepted = files.filter((file) => {
+      const rejection = boardPictureRejection(file);
+      if (rejection === null) return true;
+      toastManager.add({
+        type: "error",
+        title: gt`Could not add picture`,
+        description: rejection,
+      });
+      return false;
+    });
+    setUploading((count) => count + accepted.length);
+    for (const file of accepted) {
+      await props.onAddPicture(file);
+      setUploading((count) => count - 1);
+    }
+  }
+
+  function handlePaste(event: ClipboardEvent<HTMLDivElement>) {
+    const files = Array.from(event.clipboardData.files);
+    const html = clipboardHtmlImageContent(event.clipboardData.getData("text/html"));
+    const plainText = event.clipboardData.getData("text/plain");
+    if (
+      !shouldHandleComposerAttachmentPaste({
+        files,
+        plainText,
+        htmlIsOnlyImage: html === "only-image",
+      })
+    ) {
+      return;
+    }
+    event.preventDefault();
+    void addPictures(files);
+  }
+
   const saveOnUnmount = useEffectEvent(() => void saveDraft());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaving the board within the autosave delay must not drop the last edit
   useEffect(() => () => saveOnUnmount(), []);
@@ -87,7 +142,32 @@ export function BoardCardDialog(props: {
         });
       }}
     >
-      <DialogPopup data-testid="board-card-dialog" closeButtonSize="icon-sm">
+      <DialogPopup
+        data-testid="board-card-dialog"
+        closeButtonSize="icon-sm"
+        onPaste={handlePaste}
+        onDragOver={(event) => {
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          setDropping(true);
+        }}
+        onDragLeave={(event) => {
+          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+          setDropping(false);
+        }}
+        onDrop={(event) => {
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          setDropping(false);
+          void addPictures(event.dataTransfer.files);
+        }}
+      >
+        {dropping && canEdit ? (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 z-10 rounded-[inherit] ring-2 ring-ring ring-inset"
+          />
+        ) : null}
         <DialogHeader>
           <DialogTitle>
             <span className="block text-xs font-medium text-muted-foreground">{card.ref}</span>
@@ -112,6 +192,13 @@ export function BoardCardDialog(props: {
             value={draft.notes}
             onChange={(event) => edit({ notes: event.target.value })}
             onBlur={() => void saveDraft()}
+          />
+          <BoardCardPictures
+            environmentId={props.environmentId}
+            pictures={card.pictures}
+            uploading={uploading}
+            canEdit={canEdit}
+            onRemove={props.onRemovePicture}
           />
           <div className="flex flex-wrap items-center gap-2">
             <Select
@@ -146,11 +233,41 @@ export function BoardCardDialog(props: {
               onChange={(projectId) => void props.onSave({ projectId })}
               disabled={!canEdit}
             />
+            {canEdit ? (
+              <>
+                <SharedTooltipTrigger
+                  render={
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label={gt`Add pictures`}
+                      onClick={() => pictureInputRef.current?.click()}
+                    />
+                  }
+                  label={gt`Add pictures`}
+                >
+                  <ImagePlusIcon aria-hidden />
+                </SharedTooltipTrigger>
+                <input
+                  ref={pictureInputRef}
+                  type="file"
+                  multiple
+                  accept={BOARD_PICTURE_ACCEPT}
+                  className="hidden"
+                  data-testid="board-picture-input"
+                  onChange={(event) => {
+                    void addPictures(Array.from(event.currentTarget.files ?? []));
+                    event.currentTarget.value = "";
+                  }}
+                />
+              </>
+            ) : null}
             <span className="ml-auto flex gap-2">
               {canEdit ? (
                 <Button
                   size="sm"
                   variant="ghost-destructive"
+                  disabled={uploading > 0}
                   onClick={() => {
                     void props.onDelete().then((deleted) => {
                       if (!deleted) return;

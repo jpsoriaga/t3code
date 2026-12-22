@@ -15,7 +15,7 @@ import { InputGroup, InputGroupAddon } from "~/components/ui/input-group";
 import { Textarea } from "~/components/ui/textarea";
 import type { Project } from "~/types";
 import { BOARD_COLUMN_LABELS } from "./boardLabels";
-import { BoardProjectSelect } from "./BoardProjectSelect";
+import { BoardProjectSelect } from "./BoardProject";
 
 export function BoardAddCardButton(props: {
   readonly column: ProjectBoardColumn;
@@ -42,9 +42,8 @@ export function BoardAddCardBox(props: {
   readonly onTextChange: (text: string) => void;
   /** How many cards sit above the box, so it stays in view as they are added. */
   readonly cardCount: number;
-  /** Set on the All projects board, where the user picks the new card's project. */
-  readonly projects: ReadonlyArray<Project> | null;
-  readonly projectId: ProjectId | null;
+  readonly projects: ReadonlyArray<Project>;
+  readonly projectId: ProjectId;
   readonly onProjectChange: (projectId: ProjectId) => void;
   /** Saves the text as a card, if there is any. */
   readonly onSave: () => void;
@@ -105,15 +104,13 @@ export function BoardAddCardBox(props: {
           onKeyDown={handleKeyDown}
         />
         <InputGroupAddon align="block-end">
-          {props.projects !== null ? (
-            <BoardProjectSelect
-              projects={props.projects}
-              value={props.projectId}
-              onChange={props.onProjectChange}
-              onOpenChange={setPicking}
-              finalFocus={textareaRef}
-            />
-          ) : null}
+          <BoardProjectSelect
+            projects={props.projects}
+            value={props.projectId}
+            onChange={props.onProjectChange}
+            onOpenChange={setPicking}
+            finalFocus={textareaRef}
+          />
           <span className="ml-auto">
             <Button
               size="icon-sm"

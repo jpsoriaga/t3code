@@ -1,19 +1,20 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { ProjectBoardCard } from "@t3tools/contracts";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
+import { ImageIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 
-import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { cn } from "~/lib/utils";
 import type { Project } from "~/types";
 import { BOARD_PRIORITY_LABELS } from "./boardLabels";
 import { BoardPriorityIcon } from "./BoardPriorityIcon";
+import { BoardProjectLabel } from "./BoardProject";
 
 interface BoardCardProps {
   readonly card: ProjectBoardCard;
-  /** Set on the All projects board, where the card shows whose it is. */
-  readonly project: Project | null;
+  /** Undefined when the card's project was removed. */
+  readonly project: Project | undefined;
 }
 
 export function BoardCardFace({
@@ -22,26 +23,35 @@ export function BoardCardFace({
   className,
   ...props
 }: BoardCardProps & ComponentProps<"div">) {
+  const gt = useGT();
   const m = useMessages();
   return (
     <div
       className={cn(
-        "flex cursor-pointer flex-col gap-3 rounded-lg border border-border/60 bg-card px-4 py-3 text-left text-card-foreground shadow-xs/5 outline-none dark:bg-foreground/8 hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "flex cursor-pointer flex-col gap-2 rounded-lg border border-border/60 bg-card px-4 py-3 text-left text-card-foreground shadow-xs/5 outline-none dark:bg-foreground/8 hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         className,
       )}
       {...props}
     >
+      <div className="flex h-5 items-center text-xs font-medium">
+        <BoardProjectLabel project={project} />
+      </div>
       <p className="whitespace-pre-wrap wrap-anywhere text-sm">{card.title}</p>
       <div className="flex h-5 items-center gap-2 text-xs text-muted-foreground">
         <span className="min-w-0 flex-1 truncate font-medium">{card.ref}</span>
+        {card.pictures.length > 0 ? (
+          <span
+            role="img"
+            aria-label={gt`Pictures: ${{ count: card.pictures.length }}`}
+            className="flex items-center gap-1 tabular-nums"
+          >
+            <ImageIcon aria-hidden className="size-3.5" />
+            {card.pictures.length}
+          </span>
+        ) : null}
         {card.priority !== "none" ? (
           <span role="img" aria-label={m(BOARD_PRIORITY_LABELS[card.priority])}>
             <BoardPriorityIcon priority={card.priority} />
-          </span>
-        ) : null}
-        {project !== null ? (
-          <span role="img" aria-label={project.title} className="flex">
-            <ProjectFavicon project={project} className="size-4 shrink-0" />
           </span>
         ) : null}
       </div>

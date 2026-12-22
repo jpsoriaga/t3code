@@ -3353,6 +3353,8 @@ export const layerWsRpc = (
         [WS_METHODS.projectBoardUpdateCard]: (input) => projectBoard.updateCard(input),
         [WS_METHODS.projectBoardMoveCard]: (input) => projectBoard.moveCard(input),
         [WS_METHODS.projectBoardDeleteCard]: (input) => projectBoard.deleteCard(input),
+        [WS_METHODS.projectBoardAddPicture]: (input) => projectBoard.addPicture(input),
+        [WS_METHODS.projectBoardRemovePicture]: (input) => projectBoard.removePicture(input),
         [WS_METHODS.projectBoardSubscribeChanges]: (_input) => projectBoard.subscribeChanges,
         [WS_METHODS.workspaceLayoutCommands]: (input) =>
           taskFolders.layoutCommands(input.projectId),

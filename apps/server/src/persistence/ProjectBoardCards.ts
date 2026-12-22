@@ -3,11 +3,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 import {
   ProjectBoardCard,
   ProjectBoardCardId,
+  ProjectBoardPicture,
   ProjectId,
   type ProjectBoardColumn,
   type ProjectBoardPriority,
@@ -22,6 +24,9 @@ import {
 /** Gap between neighbouring positions, so a card can later be placed between two without renumbering. */
 const POSITION_STEP = 1024;
 
+const CardRow = ProjectBoardCard.mapFields(
+  Struct.assign({ pictures: Schema.fromJsonString(Schema.Array(ProjectBoardPicture)) }),
+);
 const CardWithoutRefRow = Schema.Struct({ id: ProjectBoardCardId, projectId: ProjectId });
 
 const LegacyChecklistJson = Schema.fromJsonString(
@@ -64,10 +69,24 @@ export class ProjectBoardCardsRepository extends Context.Service<
       readonly beforeCardId: ProjectBoardCardId | null;
       readonly updatedAt: string;
     }) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
-    /** False when the card is already gone. */
+    /** The deleted card, whose picture files are the caller's to remove. None when it is gone. */
     readonly delete: (
       cardId: ProjectBoardCardId,
-    ) => Effect.Effect<boolean, ProjectBoardCardsRepositoryError>;
+    ) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    /** None when the card is gone; the picture is then not recorded. */
+    readonly addPicture: (input: {
+      readonly cardId: ProjectBoardCardId;
+      readonly picture: ProjectBoardPicture;
+      readonly createdAt: string;
+    }) => Effect.Effect<Option.Option<ProjectBoardCard>, ProjectBoardCardsRepositoryError>;
+    /** `removed` is false when the card has no such picture. */
+    readonly removePicture: (input: {
+      readonly cardId: ProjectBoardCardId;
+      readonly pictureId: string;
+    }) => Effect.Effect<
+      { readonly removed: boolean; readonly card: Option.Option<ProjectBoardCard> },
+      ProjectBoardCardsRepositoryError
+    >;
     /** Cards created before card IDs existed, oldest first. */
     readonly listWithoutRef: Effect.Effect<
       ReadonlyArray<typeof CardWithoutRefRow.Type>,
@@ -130,6 +149,16 @@ const ensureSchema = Effect.fn("ProjectBoardCardsRepository.ensureSchema")(funct
       next_card_number INTEGER NOT NULL
     )
   `;
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS project_board_card_pictures (
+      picture_id TEXT PRIMARY KEY,
+      card_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    )
+  `;
   // The first builds had one Doing column.
   yield* sql`UPDATE project_board_cards SET column_key = 'building' WHERE column_key = 'doing'`;
   // Early builds recorded the table as migration 128, which upstream's own 128 would collide with.
@@ -187,12 +216,23 @@ const make = Effect.gen(function* () {
     card_id AS "id", project_id AS "projectId",
     COALESCE(ref_prefix || '-' || ref_number, '') AS "ref",
     column_key AS "column", title, COALESCE(notes, '') AS "notes", priority,
+    (
+      SELECT json_group_array(
+        json_object(
+          'type', 'image', 'id', picture_id, 'name', name, 'mimeType', mime_type,
+          'sizeBytes', size_bytes
+        )
+        ORDER BY pictures.created_at, picture_id
+      )
+      FROM project_board_card_pictures AS pictures
+      WHERE pictures.card_id = project_board_cards.card_id
+    ) AS "pictures",
     updated_at AS "updatedAt"
   `;
 
   const listRows = SqlSchema.findAll({
     Request: Schema.Void,
-    Result: ProjectBoardCard,
+    Result: CardRow,
     execute: () => sql`
       SELECT ${cardColumns}
       FROM project_board_cards
@@ -204,7 +244,7 @@ const make = Effect.gen(function* () {
 
   const getRow = SqlSchema.findOneOption({
     Request: ProjectBoardCardId,
-    Result: ProjectBoardCard,
+    Result: CardRow,
     execute: (cardId) => sql`
       SELECT ${cardColumns} FROM project_board_cards WHERE card_id = ${cardId}
     `,
@@ -341,12 +381,42 @@ const make = Effect.gen(function* () {
     ),
     delete: Effect.fn("ProjectBoardCardsRepository.delete")(
       function* (cardId) {
-        const deleted = yield* sql`
-          DELETE FROM project_board_cards WHERE card_id = ${cardId} RETURNING card_id
-        `;
-        return deleted.length > 0;
+        return yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const card = yield* getRow(cardId);
+            yield* sql`DELETE FROM project_board_card_pictures WHERE card_id = ${cardId}`;
+            yield* sql`DELETE FROM project_board_cards WHERE card_id = ${cardId}`;
+            return card;
+          }),
+        );
       },
       Effect.mapError(toSqlOrDecodeError("delete")),
+    ),
+    addPicture: Effect.fn("ProjectBoardCardsRepository.addPicture")(
+      function* ({ cardId, picture, createdAt }) {
+        yield* sql`
+          INSERT INTO project_board_card_pictures (
+            picture_id, card_id, name, mime_type, size_bytes, created_at
+          )
+          SELECT
+            ${picture.id}, card_id, ${picture.name}, ${picture.mimeType}, ${picture.sizeBytes},
+            ${createdAt}
+          FROM project_board_cards WHERE card_id = ${cardId}
+        `;
+        return yield* getRow(cardId);
+      },
+      Effect.mapError(toSqlOrDecodeError("addPicture")),
+    ),
+    removePicture: Effect.fn("ProjectBoardCardsRepository.removePicture")(
+      function* ({ cardId, pictureId }) {
+        const removed = yield* sql`
+          DELETE FROM project_board_card_pictures
+          WHERE picture_id = ${pictureId} AND card_id = ${cardId}
+          RETURNING picture_id
+        `;
+        return { removed: removed.length > 0, card: yield* getRow(cardId) };
+      },
+      Effect.mapError(toSqlOrDecodeError("removePicture")),
     ),
     listWithoutRef: listWithoutRef(undefined).pipe(
       Effect.mapError(toSqlOrDecodeError("listWithoutRef")),

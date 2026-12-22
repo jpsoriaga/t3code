@@ -1,6 +1,8 @@
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import { IsoDateTime, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ChatAttachmentId, ChatImageAttachment } from "./chatAttachment.ts";
 
 export const PROJECT_BOARD_CARD_TITLE_MAX_LENGTH = 500;
 /** Fits the longest notes, prompt and checklist an earlier build could store, merged into one text. */
@@ -27,6 +29,10 @@ export const ProjectBoardCardNotes = Schema.String.check(
   Schema.isMaxLength(PROJECT_BOARD_CARD_NOTES_MAX_LENGTH),
 );
 
+/** A picture in a card's notes. Its bytes live in the attachment store under `id`. */
+export const ProjectBoardPicture = ChatImageAttachment.mapFields(Struct.omit(["source"]));
+export type ProjectBoardPicture = typeof ProjectBoardPicture.Type;
+
 /** A note about work the user plans to prompt. It never starts or controls an agent. */
 export const ProjectBoardCard = Schema.Struct({
   id: ProjectBoardCardId,
@@ -37,6 +43,8 @@ export const ProjectBoardCard = Schema.Struct({
   title: ProjectBoardCardTitle,
   notes: ProjectBoardCardNotes,
   priority: ProjectBoardPriority,
+  /** In the order they were added. */
+  pictures: Schema.Array(ProjectBoardPicture),
   updatedAt: IsoDateTime,
 });
 export type ProjectBoardCard = typeof ProjectBoardCard.Type;
@@ -78,6 +86,19 @@ export const ProjectBoardDeleteCardInput = Schema.Struct({
   cardId: ProjectBoardCardId,
 });
 export type ProjectBoardDeleteCardInput = typeof ProjectBoardDeleteCardInput.Type;
+
+/** `picture.id` is a finished attachment upload, which the card then owns under a new ID. */
+export const ProjectBoardAddPictureInput = Schema.Struct({
+  cardId: ProjectBoardCardId,
+  picture: ProjectBoardPicture,
+});
+export type ProjectBoardAddPictureInput = typeof ProjectBoardAddPictureInput.Type;
+
+export const ProjectBoardRemovePictureInput = Schema.Struct({
+  cardId: ProjectBoardCardId,
+  pictureId: ChatAttachmentId,
+});
+export type ProjectBoardRemovePictureInput = typeof ProjectBoardRemovePictureInput.Type;
 
 export const ProjectBoardSubscribeChangesInput = Schema.Struct({});
 

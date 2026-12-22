@@ -1,10 +1,11 @@
 /**
  * A Kanban board of the user's own notes about work to prompt next. Cards belong to a project and
- * never touch its threads, branches or worktrees.
+ * never touch its threads, branches or worktrees. Pictures are files in the attachment store.
  */
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -15,6 +16,7 @@ import {
   ProjectBoardCardNotFoundError,
   ProjectBoardProjectNotFoundError,
   ProjectBoardStorageError,
+  type ProjectBoardAddPictureInput,
   type ProjectBoardCard,
   type ProjectBoardCardList,
   type ProjectBoardChanged,
@@ -22,12 +24,23 @@ import {
   type ProjectBoardDeleteCardInput,
   type ProjectBoardError,
   type ProjectBoardMoveCardInput,
+  type ProjectBoardRemovePictureInput,
   type ProjectBoardUpdateCardInput,
   type ProjectId,
 } from "@t3tools/contracts";
 
+import { deletePendingAttachment } from "../assets/AttachmentUpload.ts";
+import { resolveAttachmentPathById } from "../attachmentStore.ts";
+import * as ServerConfig from "../config.ts";
+import {
+  AttachmentClaimError,
+  attachmentIsPendingUpload,
+  claimPendingAttachments,
+  releaseClaimedAttachments,
+} from "../orchestration-v2/AttachmentClaims.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectBoardCards from "../persistence/ProjectBoardCards.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 
 export class ProjectBoard extends Context.Service<
   ProjectBoard,
@@ -45,6 +58,12 @@ export class ProjectBoard extends Context.Service<
     readonly deleteCard: (
       input: ProjectBoardDeleteCardInput,
     ) => Effect.Effect<void, ProjectBoardError>;
+    readonly addPicture: (
+      input: ProjectBoardAddPictureInput,
+    ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
+    readonly removePicture: (
+      input: ProjectBoardRemovePictureInput,
+    ) => Effect.Effect<ProjectBoardCard, ProjectBoardError>;
     readonly subscribeChanges: Stream.Stream<typeof ProjectBoardChanged.Type>;
   }
 >()("t3/project/ProjectBoard") {}
@@ -68,6 +87,11 @@ const make = Effect.gen(function* () {
   const cards = yield* ProjectBoardCards.ProjectBoardCardsRepository;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const random = yield* SecureRandom.SecureRandom;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+  const attachmentContext = yield* Effect.context<
+    ServerConfig.ServerConfig | FileSystem.FileSystem | DocumentText.DocumentText
+  >();
 
   // A failed backfill must not take the whole server down; it is retried at the next start.
   yield* Effect.gen(function* () {
@@ -98,6 +122,18 @@ const make = Effect.gen(function* () {
       return yield* new ProjectBoardProjectNotFoundError({ projectId });
     }
     return project.value;
+  });
+
+  const removePictureFile = Effect.fn("ProjectBoard.removePictureFile")(function* (id: string) {
+    const path = resolveAttachmentPathById({ attachmentsDir, attachmentId: id });
+    if (path === null) return;
+    yield* fileSystem
+      .remove(path, { force: true })
+      .pipe(
+        Effect.catch((cause) =>
+          Effect.logError("Could not delete a board picture's file", { path, cause }),
+        ),
+      );
   });
 
   const createCard: ProjectBoard["Service"]["createCard"] = Effect.fn("ProjectBoard.createCard")(
@@ -150,10 +186,62 @@ const make = Effect.gen(function* () {
       const deleted = yield* cards
         .delete(input.cardId)
         .pipe(Effect.mapError(storageError("ProjectBoard.deleteCard")));
-      if (!deleted) {
+      if (Option.isNone(deleted)) {
         return yield* new ProjectBoardCardNotFoundError({ cardId: input.cardId });
       }
+      yield* Effect.forEach(deleted.value.pictures, ({ id }) => removePictureFile(id));
     },
+    Effect.uninterruptible,
+    notifying,
+  );
+
+  const addPicture: ProjectBoard["Service"]["addPicture"] = Effect.fn("ProjectBoard.addPicture")(
+    function* ({ cardId, picture }) {
+      if (!attachmentIsPendingUpload(picture)) {
+        return yield* storageError("ProjectBoard.addPicture")(
+          new AttachmentClaimError({ message: "The picture is not a finished upload." }),
+        );
+      }
+      // Under the card's own ID prefix no thread deletion or stale-upload sweep reaches the file.
+      const claim = yield* claimPendingAttachments({
+        threadId: `board-${cardId}`,
+        attachments: [picture],
+      }).pipe(Effect.mapError(storageError("ProjectBoard.addPicture")));
+      const createdAt = DateTime.formatIso(yield* DateTime.now);
+      const card = yield* cards
+        .addPicture({ cardId, picture: { ...picture, id: claim.attachments[0]!.id }, createdAt })
+        .pipe(
+          Effect.mapError(storageError("ProjectBoard.addPicture")),
+          Effect.flatMap(
+            Option.match({
+              onNone: () => Effect.fail(new ProjectBoardCardNotFoundError({ cardId })),
+              onSome: Effect.succeed,
+            }),
+          ),
+          Effect.onError(() => releaseClaimedAttachments(claim.claimedPaths)),
+        );
+      yield* deletePendingAttachment(picture.id);
+      return card;
+    },
+    Effect.uninterruptible,
+    Effect.provide(attachmentContext),
+    notifying,
+  );
+
+  const removePicture: ProjectBoard["Service"]["removePicture"] = Effect.fn(
+    "ProjectBoard.removePicture",
+  )(
+    function* (input) {
+      const { removed, card } = yield* cards
+        .removePicture(input)
+        .pipe(Effect.mapError(storageError("ProjectBoard.removePicture")));
+      if (removed) yield* removePictureFile(input.pictureId);
+      if (Option.isNone(card)) {
+        return yield* new ProjectBoardCardNotFoundError({ cardId: input.cardId });
+      }
+      return card.value;
+    },
+    Effect.uninterruptible,
     notifying,
   );
 
@@ -167,6 +255,8 @@ const make = Effect.gen(function* () {
     updateCard,
     moveCard,
     deleteCard,
+    addPicture,
+    removePicture,
     subscribeChanges: SubscriptionRef.changes(revision).pipe(
       Stream.map((value) => ({ revision: value })),
     ),

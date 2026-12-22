@@ -1,16 +1,26 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
-import { ProjectBoardCardId, ProjectId, type ProjectBoardColumn } from "@t3tools/contracts";
+import {
+  ChatAttachmentId,
+  ProjectBoardCardId,
+  ProjectId,
+  type ProjectBoardColumn,
+} from "@t3tools/contracts";
 
+import { sweepStalePendingAttachments } from "../attachmentStore.ts";
+import * as ServerConfig from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectBoardCards from "../persistence/ProjectBoardCards.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProjectBoard from "./ProjectBoard.ts";
 
 const PROJECT = ProjectId.make("project-a");
@@ -56,6 +66,12 @@ const boardLayer = ProjectBoard.layer.pipe(
         list: () => Effect.succeed(projectRows),
       }),
     ),
+  ),
+  Layer.provideMerge(
+    Layer.merge(
+      DocumentText.layer,
+      ServerConfig.layerTest(process.cwd(), { prefix: "t3-project-board-" }),
+    ).pipe(Layer.provideMerge(NodeServices.layer)),
   ),
 );
 const layer = boardLayer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
@@ -185,6 +201,79 @@ describe("ProjectBoard", () => {
       expect([...(yield* Fiber.join(changes))]).toHaveLength(2);
       const error = yield* board.deleteCard({ cardId: cards[0]!.id }).pipe(Effect.flip);
       expect(error._tag).toBe("ProjectBoardCardNotFoundError");
+    }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("pictures", () => {
+  const upload = Effect.fn(function* (number: number) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+    const id = ChatAttachmentId.make(`pending-00000000-0000-4000-8000-00000000000${number}`);
+    yield* fileSystem.makeDirectory(attachmentsDir, { recursive: true });
+    yield* fileSystem.writeFileString(`${attachmentsDir}/${id}.png`, "pixels");
+    return {
+      type: "image" as const,
+      id,
+      name: `shot-${number}.png`,
+      mimeType: "image/png",
+      sizeBytes: 6,
+    };
+  });
+  const files = Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+    return (yield* fileSystem.readDirectory(attachmentsDir)).toSorted();
+  });
+
+  it.effect("keeps a card's files through the upload sweep, until the picture or card goes", () =>
+    Effect.gen(function* () {
+      const { board, cards } = yield* makeBoard(["A", "B"]);
+      const [a, b] = [cards[0]!.id, cards[1]!.id];
+      expect(cards[0]!.pictures).toEqual([]);
+      yield* board.addPicture({ cardId: a, picture: yield* upload(1) });
+      yield* board.addPicture({ cardId: b, picture: yield* upload(2) });
+      const both = yield* board.addPicture({ cardId: a, picture: yield* upload(3) });
+      const other = (yield* board.listCards).cards[1]!.pictures[0]!;
+      expect(both.pictures.map((picture) => picture.name).toSorted()).toEqual([
+        "shot-1.png",
+        "shot-3.png",
+      ]);
+
+      const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+      sweepStalePendingAttachments({ attachmentsDir, nowMs: Number.MAX_SAFE_INTEGER });
+      const owned = [...both.pictures, other].map((picture) => `${picture.id}.png`);
+      expect(yield* files).toEqual(owned.toSorted());
+
+      const [first, second] = both.pictures;
+      // Another card's picture is not this card's to remove.
+      yield* board.removePicture({ cardId: b, pictureId: first!.id });
+      expect(yield* files).toHaveLength(3);
+      const left = yield* board.removePicture({ cardId: a, pictureId: first!.id });
+      expect(left.pictures).toEqual([second]);
+      expect(yield* files).toEqual([`${second!.id}.png`, `${other.id}.png`].toSorted());
+
+      yield* board.deleteCard({ cardId: a });
+      expect(yield* files).toEqual([`${other.id}.png`]);
+      const sql = yield* SqlClient.SqlClient;
+      expect(yield* sql`SELECT picture_id FROM project_board_card_pictures`).toHaveLength(1);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("refuses pictures for a missing card and files it was not given as an upload", () =>
+    Effect.gen(function* () {
+      const { board, cards } = yield* makeBoard(["A"]);
+      const picture = yield* upload(1);
+      const noCard = yield* board.addPicture({ cardId: MISSING_CARD, picture }).pipe(Effect.flip);
+      expect(noCard._tag).toBe("ProjectBoardCardNotFoundError");
+      expect(yield* files).toEqual([`${picture.id}.png`]);
+
+      const id = ChatAttachmentId.make("thread-1-00000000-0000-4000-8000-000000000009");
+      const notUpload = yield* board
+        .addPicture({ cardId: cards[0]!.id, picture: { ...picture, id } })
+        .pipe(Effect.flip);
+      expect(notUpload._tag).toBe("ProjectBoardStorageError");
+      expect((yield* board.listCards).cards[0]!.pictures).toEqual([]);
     }).pipe(Effect.provide(layer)),
   );
 });

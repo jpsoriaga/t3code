@@ -1323,17 +1323,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
   const boardEnvironmentId = primaryEnvironmentId ?? projectGroups[0]?.environmentId ?? null;
-  /** Opens the viewed thread's project board, else the All projects board. */
   const openBoard = useStableCallback(() => {
     if (isMobile) setOpenMobile(false);
     if (router.state.location.pathname.startsWith("/board/")) return;
-    const viewed = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
-    if (viewed?.projectId) {
-      void router.navigate({
-        to: "/board/$environmentId/$projectId",
-        params: { environmentId: viewed.environmentId, projectId: viewed.projectId },
-      });
-    } else if (boardEnvironmentId !== null) {
+    if (boardEnvironmentId !== null) {
       void router.navigate({
         to: "/board/$environmentId",
         params: { environmentId: boardEnvironmentId },

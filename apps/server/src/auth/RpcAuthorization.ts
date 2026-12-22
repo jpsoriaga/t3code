@@ -173,6 +173,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.projectBoardUpdateCard]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectBoardMoveCard]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectBoardDeleteCard]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectBoardAddPicture]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectBoardRemovePicture]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectBoardSubscribeChanges]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsPreview]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsChecks]: AuthOrchestrationReadScope,

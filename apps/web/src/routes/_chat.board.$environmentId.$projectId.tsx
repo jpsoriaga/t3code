@@ -1,12 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { BoardPage } from "../components/board/BoardPage";
-
-function ProjectBoardRouteComponent() {
-  const { environmentId, projectId } = Route.useParams();
-  return <BoardPage key={projectId} environmentId={environmentId} projectId={projectId} />;
-}
-
+/** Each project used to have its own board. */
 export const Route = createFileRoute("/_chat/board/$environmentId/$projectId")({
-  component: ProjectBoardRouteComponent,
+  beforeLoad: ({ params: { environmentId } }) => {
+    throw redirect({ to: "/board/$environmentId", params: { environmentId }, replace: true });
+  },
 });

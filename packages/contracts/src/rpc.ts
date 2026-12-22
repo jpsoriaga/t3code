@@ -235,6 +235,7 @@ import {
   ThreadIssueKey,
 } from "./issue.ts";
 import {
+  ProjectBoardAddPictureInput,
   ProjectBoardCard,
   ProjectBoardCardList,
   ProjectBoardChanged,
@@ -243,6 +244,7 @@ import {
   ProjectBoardError,
   ProjectBoardListCardsInput,
   ProjectBoardMoveCardInput,
+  ProjectBoardRemovePictureInput,
   ProjectBoardSubscribeChangesInput,
   ProjectBoardUpdateCardInput,
 } from "./projectBoard.ts";
@@ -757,6 +759,8 @@ export const WS_METHODS = {
   projectBoardUpdateCard: "projectBoard.updateCard",
   projectBoardMoveCard: "projectBoard.moveCard",
   projectBoardDeleteCard: "projectBoard.deleteCard",
+  projectBoardAddPicture: "projectBoard.addPicture",
+  projectBoardRemovePicture: "projectBoard.removePicture",
   projectBoardSubscribeChanges: "projectBoard.subscribeChanges",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
@@ -1681,6 +1685,18 @@ const WsProjectBoardMoveCardRpc = Rpc.make(WS_METHODS.projectBoardMoveCard, {
 const WsProjectBoardDeleteCardRpc = Rpc.make(WS_METHODS.projectBoardDeleteCard, {
   payload: ProjectBoardDeleteCardInput,
   success: Schema.Void,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardAddPictureRpc = Rpc.make(WS_METHODS.projectBoardAddPicture, {
+  payload: ProjectBoardAddPictureInput,
+  success: ProjectBoardCard,
+  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectBoardRemovePictureRpc = Rpc.make(WS_METHODS.projectBoardRemovePicture, {
+  payload: ProjectBoardRemovePictureInput,
+  success: ProjectBoardCard,
   error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
 });
 
@@ -2680,6 +2696,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectBoardUpdateCardRpc,
   WsProjectBoardMoveCardRpc,
   WsProjectBoardDeleteCardRpc,
+  WsProjectBoardAddPictureRpc,
+  WsProjectBoardRemovePictureRpc,
   WsProjectBoardSubscribeChangesRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
