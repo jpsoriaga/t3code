@@ -237,40 +237,14 @@ import {
 import {
   ProjectBoardCard,
   ProjectBoardCardList,
+  ProjectBoardChanged,
   ProjectBoardCreateCardInput,
   ProjectBoardDeleteCardInput,
-  ProjectBoardEditChecklistInput,
-  ProjectBoardCreateMilestoneInput,
-  ProjectBoardDeleteMilestoneInput,
-  ProjectBoardListProjectSettingsInput,
-  ProjectBoardMilestone,
-  ProjectBoardMoveMilestoneInput,
-  ProjectBoardProjectSettings,
-  ProjectBoardProjectSettingsList,
-  ProjectBoardRenameMilestoneInput,
-  ProjectBoardSetArchivedInput,
-  ProjectBoardSetCardPrefixInput,
   ProjectBoardError,
-  ProjectBoardListAllCardsInput,
   ProjectBoardListCardsInput,
   ProjectBoardMoveCardInput,
-  ProjectBoardMoveCardToProjectInput,
-  ProjectBoardOpenCardCounts,
-  ProjectBoardOpenCardCountsInput,
-  ProjectBoardUpdateCardInput,
-  ProjectBoardStartCardInput,
-  ProjectBoardGetCardDiffStatsInput,
-  ProjectBoardCardDiffStats,
-  ProjectBoardMergeCardInput,
-  ProjectBoardMergeCardResult,
-  ProjectBoardRemoveCardWorktreeInput,
-  ProjectBoardSendBackCardInput,
-  ProjectBoardRetryCardInput,
-  ProjectBoardQueueCardsInput,
-  ProjectBoardUnqueueCardInput,
-  ProjectBoardSetConcurrencyLimitInput,
   ProjectBoardSubscribeChangesInput,
-  ProjectBoardChanged,
+  ProjectBoardUpdateCardInput,
 } from "./projectBoard.ts";
 import {
   GuestShareCreateError,
@@ -779,30 +753,10 @@ export const WS_METHODS = {
   issueTrackersBindProject: "issueTrackers.bindProject",
 
   projectBoardListCards: "projectBoard.listCards",
-  projectBoardListAllCards: "projectBoard.listAllCards",
-  projectBoardOpenCardCounts: "projectBoard.openCardCounts",
   projectBoardCreateCard: "projectBoard.createCard",
   projectBoardUpdateCard: "projectBoard.updateCard",
   projectBoardMoveCard: "projectBoard.moveCard",
-  projectBoardMoveCardToProject: "projectBoard.moveCardToProject",
   projectBoardDeleteCard: "projectBoard.deleteCard",
-  projectBoardEditChecklist: "projectBoard.editChecklist",
-  projectBoardSetArchived: "projectBoard.setArchived",
-  projectBoardListProjectSettings: "projectBoard.listProjectSettings",
-  projectBoardSetCardPrefix: "projectBoard.setCardPrefix",
-  projectBoardCreateMilestone: "projectBoard.createMilestone",
-  projectBoardRenameMilestone: "projectBoard.renameMilestone",
-  projectBoardMoveMilestone: "projectBoard.moveMilestone",
-  projectBoardDeleteMilestone: "projectBoard.deleteMilestone",
-  projectBoardStartCard: "projectBoard.startCard",
-  projectBoardGetCardDiffStats: "projectBoard.getCardDiffStats",
-  projectBoardMergeCard: "projectBoard.mergeCard",
-  projectBoardRemoveCardWorktree: "projectBoard.removeCardWorktree",
-  projectBoardSendBackCard: "projectBoard.sendBackCard",
-  projectBoardRetryCard: "projectBoard.retryCard",
-  projectBoardQueueCards: "projectBoard.queueCards",
-  projectBoardUnqueueCard: "projectBoard.unqueueCard",
-  projectBoardSetConcurrencyLimit: "projectBoard.setConcurrencyLimit",
   projectBoardSubscribeChanges: "projectBoard.subscribeChanges",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
@@ -1706,18 +1660,6 @@ const WsProjectBoardListCardsRpc = Rpc.make(WS_METHODS.projectBoardListCards, {
   error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
 });
 
-const WsProjectBoardListAllCardsRpc = Rpc.make(WS_METHODS.projectBoardListAllCards, {
-  payload: ProjectBoardListAllCardsInput,
-  success: ProjectBoardCardList,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
-const WsProjectBoardOpenCardCountsRpc = Rpc.make(WS_METHODS.projectBoardOpenCardCounts, {
-  payload: ProjectBoardOpenCardCountsInput,
-  success: ProjectBoardOpenCardCounts,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
 const WsProjectBoardCreateCardRpc = Rpc.make(WS_METHODS.projectBoardCreateCard, {
   payload: ProjectBoardCreateCardInput,
   success: ProjectBoardCard,
@@ -1736,111 +1678,9 @@ const WsProjectBoardMoveCardRpc = Rpc.make(WS_METHODS.projectBoardMoveCard, {
   error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
 });
 
-const WsProjectBoardMoveCardToProjectRpc = Rpc.make(WS_METHODS.projectBoardMoveCardToProject, {
-  payload: ProjectBoardMoveCardToProjectInput,
-  success: ProjectBoardCard,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
 const WsProjectBoardDeleteCardRpc = Rpc.make(WS_METHODS.projectBoardDeleteCard, {
   payload: ProjectBoardDeleteCardInput,
   success: Schema.Void,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
-const WsProjectBoardEditChecklistRpc = Rpc.make(WS_METHODS.projectBoardEditChecklist, {
-  payload: ProjectBoardEditChecklistInput,
-  success: ProjectBoardCard,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
-const WsProjectBoardSetArchivedRpc = Rpc.make(WS_METHODS.projectBoardSetArchived, {
-  payload: ProjectBoardSetArchivedInput,
-  success: ProjectBoardCard,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
-const WsProjectBoardListProjectSettingsRpc = Rpc.make(WS_METHODS.projectBoardListProjectSettings, {
-  payload: ProjectBoardListProjectSettingsInput,
-  success: ProjectBoardProjectSettingsList,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
-const WsProjectBoardSetCardPrefixRpc = Rpc.make(WS_METHODS.projectBoardSetCardPrefix, {
-  payload: ProjectBoardSetCardPrefixInput,
-  success: ProjectBoardProjectSettings,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
-const WsProjectBoardCreateMilestoneRpc = Rpc.make(WS_METHODS.projectBoardCreateMilestone, {
-  payload: ProjectBoardCreateMilestoneInput,
-  success: ProjectBoardMilestone,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
-const WsProjectBoardRenameMilestoneRpc = Rpc.make(WS_METHODS.projectBoardRenameMilestone, {
-  payload: ProjectBoardRenameMilestoneInput,
-  success: ProjectBoardMilestone,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
-const WsProjectBoardMoveMilestoneRpc = Rpc.make(WS_METHODS.projectBoardMoveMilestone, {
-  payload: ProjectBoardMoveMilestoneInput,
-  success: ProjectBoardMilestone,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
-const WsProjectBoardStartCardRpc = Rpc.make(WS_METHODS.projectBoardStartCard, {
-  payload: ProjectBoardStartCardInput,
-  success: ProjectBoardCard,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
-const WsProjectBoardGetCardDiffStatsRpc = Rpc.make(WS_METHODS.projectBoardGetCardDiffStats, {
-  payload: ProjectBoardGetCardDiffStatsInput,
-  success: Schema.NullOr(ProjectBoardCardDiffStats),
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
-const WsProjectBoardMergeCardRpc = Rpc.make(WS_METHODS.projectBoardMergeCard, {
-  payload: ProjectBoardMergeCardInput,
-  success: ProjectBoardMergeCardResult,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
-const WsProjectBoardRemoveCardWorktreeRpc = Rpc.make(WS_METHODS.projectBoardRemoveCardWorktree, {
-  payload: ProjectBoardRemoveCardWorktreeInput,
-  success: Schema.Void,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
-const WsProjectBoardSendBackCardRpc = Rpc.make(WS_METHODS.projectBoardSendBackCard, {
-  payload: ProjectBoardSendBackCardInput,
-  success: ProjectBoardCard,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
-const WsProjectBoardRetryCardRpc = Rpc.make(WS_METHODS.projectBoardRetryCard, {
-  payload: ProjectBoardRetryCardInput,
-  success: ProjectBoardCard,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
-const WsProjectBoardQueueCardsRpc = Rpc.make(WS_METHODS.projectBoardQueueCards, {
-  payload: ProjectBoardQueueCardsInput,
-  success: ProjectBoardCardList,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
-const WsProjectBoardUnqueueCardRpc = Rpc.make(WS_METHODS.projectBoardUnqueueCard, {
-  payload: ProjectBoardUnqueueCardInput,
-  success: ProjectBoardCard,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
-});
-
-const WsProjectBoardSetConcurrencyLimitRpc = Rpc.make(WS_METHODS.projectBoardSetConcurrencyLimit, {
-  payload: ProjectBoardSetConcurrencyLimitInput,
-  success: ProjectBoardProjectSettings,
   error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
 });
 
@@ -1849,12 +1689,6 @@ const WsProjectBoardSubscribeChangesRpc = Rpc.make(WS_METHODS.projectBoardSubscr
   success: ProjectBoardChanged,
   error: EnvironmentAuthorizationError,
   stream: true,
-});
-
-const WsProjectBoardDeleteMilestoneRpc = Rpc.make(WS_METHODS.projectBoardDeleteMilestone, {
-  payload: ProjectBoardDeleteMilestoneInput,
-  success: Schema.Void,
-  error: Schema.Union([ProjectBoardError, EnvironmentAuthorizationError]),
 });
 
 const WsSourceControlLookupRepositoryRpc = Rpc.make(WS_METHODS.sourceControlLookupRepository, {
@@ -2842,30 +2676,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsIssueTrackersConnectRpc,
   WsIssueTrackersBindProjectRpc,
   WsProjectBoardListCardsRpc,
-  WsProjectBoardListAllCardsRpc,
-  WsProjectBoardOpenCardCountsRpc,
   WsProjectBoardCreateCardRpc,
   WsProjectBoardUpdateCardRpc,
   WsProjectBoardMoveCardRpc,
-  WsProjectBoardMoveCardToProjectRpc,
   WsProjectBoardDeleteCardRpc,
-  WsProjectBoardEditChecklistRpc,
-  WsProjectBoardSetArchivedRpc,
-  WsProjectBoardListProjectSettingsRpc,
-  WsProjectBoardSetCardPrefixRpc,
-  WsProjectBoardCreateMilestoneRpc,
-  WsProjectBoardRenameMilestoneRpc,
-  WsProjectBoardMoveMilestoneRpc,
-  WsProjectBoardDeleteMilestoneRpc,
-  WsProjectBoardStartCardRpc,
-  WsProjectBoardGetCardDiffStatsRpc,
-  WsProjectBoardMergeCardRpc,
-  WsProjectBoardRemoveCardWorktreeRpc,
-  WsProjectBoardSendBackCardRpc,
-  WsProjectBoardRetryCardRpc,
-  WsProjectBoardQueueCardsRpc,
-  WsProjectBoardUnqueueCardRpc,
-  WsProjectBoardSetConcurrencyLimitRpc,
   WsProjectBoardSubscribeChangesRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,

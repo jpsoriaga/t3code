@@ -1,6 +1,6 @@
 # Updating this fork
 
-This fork (`jpsoriaga/t3code`) adds the project Kanban board on top of upstream
+This fork (`jpsoriaga/t3code`) adds a simple to-do board per project on top of upstream
 [`pingdotgg/t3code`](https://github.com/pingdotgg/t3code). The installed app has auto-updates
 off, so it only changes when you rebuild it.
 
@@ -36,14 +36,12 @@ tail -20 ~/.t3/fork-install.log
 ## Database safety
 
 Your data stays in `~/.t3/userdata`, shared with the official app. The board tables
-(`project_board_cards`, `project_board_projects`, `project_board_milestones`,
-`project_board_card_blockers`) are created and altered at server start with `IF NOT EXISTS` and
-column checks, outside upstream's numbered migrations, so upstream migrations never clash with
-them.
+(`project_board_cards`, `project_board_projects`) are created and altered at server start with
+`IF NOT EXISTS` and column checks, outside upstream's numbered migrations, so upstream migrations
+never clash with them. Tables and columns from earlier, larger boards stay in place but are unused.
 
-The first start of this build moves old Doing cards to Building or Review (when their linked thread
-already finished unreviewed work) and backfills card IDs (`PREFIX-N`) for existing cards. Both run
-once, in transactions, so a failure leaves the database unchanged and retries on the next start.
+The first start of this build copies each card's saved prompt and checklist into its notes, once per
+card and in a transaction. The original columns keep their values.
 
 Upstream migrations still run on your real database the first time a new build starts, which is
 why the install script takes a backup first. To roll back, quit the app and copy the backup over

@@ -209,6 +209,14 @@ function malformedConfigIssue(detail: string): ServerConfigIssue {
   };
 }
 
+/** Earlier fork builds saved these defaults; reporting them would also block the default sync. */
+function isRetiredBoardShortcut(entry: unknown): boolean {
+  return (
+    Predicate.hasProperty(entry, "command") &&
+    (entry.command === "board.newCard" || entry.command === "board.search")
+  );
+}
+
 function invalidEntryIssue(index: number, detail: string): ServerConfigIssue {
   return {
     kind: "keybindings.invalid-entry",
@@ -354,6 +362,7 @@ const make = Effect.gen(function* () {
     const keybindings: KeybindingRule[] = [];
     const issues: ServerConfigIssue[] = [];
     for (const [index, entry] of decodedEntries.value.entries()) {
+      if (isRetiredBoardShortcut(entry)) continue;
       const decodedRule = decodeKeybindingRuleExit(entry);
       if (decodedRule._tag === "Failure") {
         const detail = Cause.pretty(decodedRule.cause);

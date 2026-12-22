@@ -6525,10 +6525,6 @@
   "5e80a98bcdfca4b7": "WSL-Ordner öffnen",
   "62b66356b58cb841": "Pull Requests öffnen",
   "6e63446be265174c": "Issues öffnen",
-  "5f8b58f09ec0e44f": "Alle Boards öffnen",
-  "2e36dabba90ee918": "Projektboard öffnen",
-  "e30223dcac690374": "Board als Markdown kopieren",
-  "b866e1959757991e": "Aktuellen Thread zum Board hinzufügen",
   "c239ef746faef305": "T3 Code in einer anderen App verwenden (MCP)",
   "c4a57796810f295b": "Workflows öffnen",
   "cb786d50180baabf": "Nutzung öffnen",
@@ -6630,8 +6626,6 @@
   "e092f36585c645c5": "Gib eine Portnummer ein, um sie weiterzuleiten",
   "68759d0de0b46dcf": "Port weiterleiten",
   "8fc2e7e1744aa5e2": "Weitergeleitete Ports",
-  "b25ea84392ab01e9": ["Board öffnen für ", ["project"]],
-  "036550538414a2d0": ["Neue Karte in ", ["project"]],
   "f844c41fac2d339c": "Aktuell",
   "69154433587763c0": "Keine passenden Aktionen.",
   "90c3a382ecefa0ce": "Keine passenden Befehle, Projekte oder Threads.",
@@ -7680,7 +7674,6 @@
   "b80b9f86f2172c46": "Alle Projekte",
   "7f1ecb85ce32596b": "Branch konnte nicht kopiert werden",
   "373e4ba119612e4e": "Thread-ID konnte nicht kopiert werden",
-  "85409ca587990be9": "Board öffnen",
   "98fc8937fe327596": "Der Thread-Titel darf nicht leer sein",
   "44d341907571bd4f": "Thread konnte nicht umbenannt werden",
   "19180f7cff28da58": "Thread konnte nicht erledigt werden",
@@ -9178,578 +9171,41 @@
   "984c25ffcae69300": "Backend hinzufügen",
   "08570ee0982df89d": "Wird gekoppelt...",
   "3bbae7c96b6cbfc3": "App öffnen",
-  "36c6b393cbe7d3fc": "Bereits auf dem Board",
-  "898123df35e92d3e": "Zum Board hinzufügen",
-  "6caffd6b04590b91": ["Zum Board hinzufügen (", ["column"], ")"],
-  "775a80ceff6ef3ad": "Board-Spalte auswählen",
-  "47368d3ac3e0ddc9": "Karte konnte nicht hinzugefügt werden",
-  "eb4f49bc4490fa74": "Fehler beim Hinzufügen der Karte.",
-  "3e7c66b9f389de7d": "Karte konnte nicht verschoben werden",
-  "d0d2b6deb4850832": "Fehler beim Verschieben der Karte.",
-  "7d8013af4cb7c980": "Karte konnte nicht gelöscht werden",
-  "0b8d92649bb27031": "Fehler beim Löschen der Karte.",
-  "a14cd05459c6a7aa": "Board-Breadcrumb",
-  "92e0c20d16914811": "Labels",
-  "2a8fee172a005c19": "Projektboard-Einstellungen",
-  "221ed268ffc07638": ["Projektboard-Einstellungen (", ["project"], ")"],
-  "b05931f157569956": "Karte hinzufügen",
-  "526709e651da9496": "Neuer Meilenstein",
-  "9eda62107551fc6d": "Alle Projekte",
-  "4fc9e27415880cc4": "Board",
-  "0d026c69cea60e85": "Board als Markdown kopieren",
-  "9c84385265a9b95b": [
-    "Karten-ID-Präfix (",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ")…"
-  ],
-  "f3ff260a15bce466": "Meilensteine…",
-  "79b70fd0dcdeb4b7": [
-    "Parallelitätslimit (",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ")…"
-  ],
-  "1d716405b9369793": "Board konnte nicht geladen werden",
-  "9bbecec926c3b695": "Wiederholen",
-  "fed71aaee2c0bf20": "Arbeit über alle Projekte hinweg planen",
-  "f93415374cbd77da": "Halte anstehende Aufgaben, aktive Threads und erledigte Arbeit auf einem Board über alle Projekte organisiert.",
-  "58cc938082d9abb4": "Erste Karte hinzufügen",
-  "e8d4a16210d4353d": [
-    "Drücke jederzeit ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", um eine Karte hinzuzufügen"
-  ],
-  "35db30209f0a16c4": "Keine passenden Karten",
-  "f7b16658a12922b5": [
-    "Keine Karten entsprechen „",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "“."
-  ],
-  "3e2e4940c7332c07": "Suche leeren",
-  "7c8ec03b08eeb8d8": ["Blockiert durch ", ["ref"], " (", ["column"], ") +", ["count"]],
-  "4ae2b116d49ff5da": ["Blockiert durch ", ["ref"], " (", ["column"], ")"],
-  "0af718cc5f192bb4": "Inaktiv",
-  "6b0458faf9a0a39a": "Läuft",
-  "281abb40310e90ac": "Wartet auf Eingabe",
-  "7486307de17363eb": "Fehler",
-  "dc2fb30597509b45": ["Läuft auf ", ["environment"]],
-  "f00d7aef855de9f8": [["title"], " (archiviert)"],
-  "912406d43ab5e5f1": "Hohe Priorität",
-  "62f5b99f0fb1c6c9": "Mittlere Priorität",
-  "6ad013d5d6b95c8c": "Niedrige Priorität",
-  "9271f6464e102e5a": "Thread starten",
-  "cabbf071c5e8c9d1": "Kartendetails einblenden",
-  "06684a25fbe7a621": "Kartendetails ausblenden",
-  "38f796092bf8ccab": "Schließen",
-  "578825ae36f67bde": "Starten",
-  "5a8725609a7298fe": "Zum Lösen zurücksenden",
-  "1ec524bcded27152": "Zusammenführen",
-  "55b936e3014e16c8": "Diff öffnen",
-  "f2ed4fff3c94994f": "Zurücksenden",
-  "989b1deb920c1f70": "Als geprüft markieren",
-  "b43a403f5c345ba1": "Erledigt",
-  "c42d81f38ee3d84b": "Worktree entfernen",
-  "f5b66c481aa3e4df": "Bearbeiten",
-  "4881304ce35a3bcc": "Noch kein Branch",
-  "b10625d4e54793ec": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · von ",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
-  "960c52b8d97eea57": [
-    "Aktualisiert ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "5a6f70a62a4cd1c6": "Blockiert durch",
-  "2f4ef70d15027bb0": "Notizen",
-  "3c6e7b02cb4c62de": "Prompt",
-  "739ddc8af3f10901": "Bereit zur Prüfung",
-  "61952892d83845a5": [
-    "Blockiert durch ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " +",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
-  "87350ac4eb16c939": [
-    "Blockiert durch ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " · ",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
-  "1d72cc9cf08ab0d4": "Archiviert",
-  "2b4abac8c238d579": [["done"], " von ", ["total"], " Checklistenpunkten erledigt"],
-  "44156327e6ab9644": [["item"], " verschieben, Punkt ", ["position"], " von ", ["count"]],
-  "ac34145a6ebbb889": "Zum Umordnen ziehen (Alt+↑/↓)",
-  "2d3b866134b0b05a": [["item"], " als nicht erledigt markieren"],
-  "c4a4d246061aac8f": [["item"], " als erledigt markieren"],
-  "e71c2a2cff53ddaf": "Checklistenpunkt",
-  "7a24561a4253658a": [["item"], " löschen"],
-  "3b87611fd0930906": "Punkt löschen",
-  "a15400cffaff812f": "Maximal 100 Punkte",
-  "17749adcfb3f63fc": "Punkt hinzufügen oder Markdown-Checkliste einfügen",
-  "91e6f9f4975bde0c": "Checkliste",
-  "64c09a5c6bbba369": "Kein Thread",
-  "726443d37e78fba3": "Kein Meilenstein",
-  "31a015355ca74dc7": "Thread nicht verfügbar",
-  "e0fee468937fdb90": "Was muss erledigt werden?",
-  "e88903212b18f640": "Notizansicht",
-  "4a237283f0ff41e7": "Optionale Details oder Kontext",
-  "3ca896dc7d505417": "Die erste Nachricht, die ein von dieser Karte gestarteter Thread sendet",
-  "a4627c1533e29c7d": "Priorität",
-  "c363d5f79223d724": ["Label ", ["label"], " entfernen"],
-  "ca1a08cd631d9a05": "Maximal 5 Labels",
-  "2f7527171e1178c5": "Label hinzufügen und Eingabetaste drücken",
-  "5eb143fcfce2f9c5": "Meilenstein",
-  "58d515d869f49a2d": ["Blocker entfernen: ", ["label"]],
-  "f3a47f83516118ad": "Blockiert durch",
-  "f48c16d31ac5c746": "Maximal 20 Blocker",
-  "86f06fddd3c9fcef": "Karten nach ID oder Titel suchen",
-  "8b479a8cc85ec5d8": "Threads durchsuchen",
-  "f24aca34d0bbdfb0": [
-    "Karte hinzufügen zu ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "1bc7a3f48ce7a85b": "Karte bearbeiten",
-  "3ac8ed47fe50bd34": "Titel",
-  "ce9139e2f606148d": "Bearbeiten",
-  "74f07bd776483de7": "Vorschau",
-  "7098516868badff7": "Nichts für die Vorschau",
-  "db89367b182189de": "Priorität",
-  "166e4903e8ae7b37": "Labels",
-  "80d58a3fd4e4212a": "Projekt",
-  "7299e21472c048ce": "Keine passenden Projekte",
-  "c16d21f5f0848bb2": [
-    "Der verknüpfte Thread bleibt in ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", daher wird diese Karte getrennt."
-  ],
-  "d571b96c7464d24e": "Meilenstein",
-  "7e806c9d587458dc": "Keine passenden Karten",
-  "fa2b2231479fe84d": "Verknüpfter Thread",
-  "82d19e72f239570e": "Keine passenden Threads",
-  "5c78ae20b9d5aedf": "Karte hinzufügen",
-  "c8a6233e587d0600": "Prompt kopiert",
-  "f6c3c59aa9508c49": "Prompt konnte nicht kopiert werden",
-  "c57d660e729c4485": "Code",
-  "83d6fe90e4598809": ["Kartenaktionen für ", ["title"]],
-  "81a8067b4922e7f8": "Kartenaktionen",
-  "dd69be55ab88a9c5": ["Karte ", ["title"], " wiederherstellen"],
-  "0bed7e7bf9353d57": "Wiederherstellen",
-  "3ab9e37b9411f0dc": "Als geprüft markieren",
-  "a881f20ee1d07f09": "Als erledigt markieren",
-  "5f40059a9d7e2d68": "Erledigt",
-  "69cbfb1272fdab0f": "Prompt kopieren",
-  "a8a44fa2fe5e6d52": ["Karte ", ["title"], " verschieben"],
-  "b7e516bfb83821e4": "Verschieben nach",
-  "06233c411bc2628b": "Keine Änderungen",
-  "ff6c392262a3629b": "Thread starten",
-  "7b4a8189bf52a178": "In Warteschlange",
-  "766c460abf02c720": "Aus Warteschlange entfernen",
-  "7943a27613e9c822": "Prompt kopieren",
-  "78253300f9f94d2b": "Verschieben nach",
-  "bd4321b10d3f32c6": "Archivieren",
-  "417921fe20125612": "Wiederherstellen",
-  "aba29e77e52bca46": "Löschen",
-  "203d0de633037820": [
-    "Checkliste: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "f798950d48d715f9": "Noch keine Karten",
-  "aa13605b98ce4582": "Behalte offene Aufgaben für dieses Projekt im Blick.",
-  "95257ea174ab7249": "Kartenpräfix konnte nicht aktualisiert werden",
-  "8395faeb35530efc": "Kartenpräfix konnte nicht aktualisiert werden.",
-  "bd770f371e0312ad": "z. B. T3",
-  "6b428248abe7ecaf": "Meilenstein konnte nicht erstellt werden",
-  "9c96714aa6190056": "Meilenstein konnte nicht erstellt werden.",
-  "078dadfca7ec4ab1": "Meilenstein konnte nicht umbenannt werden",
-  "e6a156a1a3a35672": "Meilenstein konnte nicht umbenannt werden.",
-  "6a88ad59b09e2282": "Meilenstein konnte nicht neu angeordnet werden",
-  "6fcdd5819e7ed4b4": "Meilenstein konnte nicht neu angeordnet werden.",
-  "7eb33aa20a6aa2ae": "Meilenstein konnte nicht gelöscht werden",
-  "0c13bfed24df4131": "Meilenstein konnte nicht gelöscht werden.",
-  "9913d1f54071e9fa": "Neuer Meilensteinname (z. B. v1.2)",
-  "fd4ef09e33ceefd9": "Neuer Meilensteinname",
-  "424fd5f2d8c57264": "Meilenstein umbenennen",
-  "a9fe481326dfb9af": "Meilensteinname speichern",
-  "6e981fbe3388f56a": "Umbenennen abbrechen",
-  "77ed3a8ee4c895f3": [["name"], " nach oben verschieben"],
-  "d01cbbcbbb3545c6": "Nach oben",
-  "efea9381e4240de0": [["name"], " nach unten verschieben"],
-  "020d18c320e5dd3f": "Nach unten",
-  "12ba7656499a5d7b": [["name"], " umbenennen"],
-  "d810ec7c6078968a": [["name"], " löschen"],
-  "dda0b75fc5854fda": "Löschen",
-  "1401274934a4f4ad": "Parallelitätslimit konnte nicht aktualisiert werden",
-  "3761d490e17a85e5": "Parallelitätslimit konnte nicht aktualisiert werden.",
-  "b1fbff95c333762a": "Karten-ID-Präfix",
-  "89cd76d461a466e2": [
-    "Neue Karten in ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " verwenden dieses Präfix. Bestehende Karten-IDs ändern sich nicht."
-  ],
-  "b6b7dc07056e0028": "Präfix",
-  "d43317a5e0a95319": "1 bis 6 Buchstaben oder Ziffern (A–Z, 0–9) verwenden.",
-  "b8919280f2d572cd": [
-    "Meilensteine (",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ")"
-  ],
-  "2c5c798252f91fdc": "Hinzufügen",
-  "e8c06edfe336a233": "Noch keine Meilensteine. Erstelle einen, um Karten in „Zu erledigen“ zu gruppieren.",
-  "fb4516dffeebe159": "Fertig",
-  "fcf22ec6663431ee": "Meilenstein löschen?",
-  "4ea93ad68c89acb4": [
-    "Karten in ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " werden nach „Kein Meilenstein“ verschoben."
-  ],
-  "ee6f4412294c605a": "Parallelitätslimit",
-  "61882371406170bc": [
-    "Maximale Anzahl gleichzeitig laufender Karten in der Warteschlange in ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "5c61fa69faccbc6b": "Parallele Karten",
-  "d9190a02f774bc07": [
-    "Gib eine Zahl zwischen ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " und",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " ein."
-  ],
-  "56a9a2b6800dc38a": [
-    ["cardRef"],
-    " wird durch ",
-    ["blockerRef"],
-    " (",
-    ["column"],
-    ") blockiert"
-  ],
-  "46a23a5e6669798b": "Karte konnte nicht aktualisiert werden",
-  "f6ce90371707494d": "Fehler beim Aktualisieren der Karte.",
-  "f0c853960ababaca": "Checkliste konnte nicht aktualisiert werden",
-  "cc1db013c74c5606": "Karte konnte nicht als geprüft markiert werden",
-  "953ff52618287d31": "Karte konnte nicht archiviert werden",
-  "82637879006d51b3": "Karte konnte nicht wiederhergestellt werden",
-  "9b87e360f7924876": "Archivieren der Karte fehlgeschlagen.",
-  "20bece934ce06cdc": "Wiederherstellen der Karte fehlgeschlagen.",
-  "6f56f420b9df5049": "Es konnten nicht alle Karten archiviert werden",
-  "75d364ac6d2ffb08": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Karte konnte nicht archiviert werden."],
-        "other": [["count"], " Karten konnten nicht archiviert werden."]
-      }
-    ]
-  ],
-  "62bbcf240ad783b2": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Karte archiviert"],
-        "other": [["count"], " Karten archiviert"]
-      }
-    ]
-  ],
-  "860cf6bcd98674b9": [["cardRef"], " eingereiht"],
-  "7710559d120ee476": "Dieses Projekt hat sein Limit an laufenden Agents erreicht. Die Karte startet, sobald einer fertig ist.",
-  "b2d83953d528135f": "Worktree konnte nicht entfernt werden",
-  "ca2d41c5538eab57": "Worktree konnte nicht entfernt werden.",
-  "6de5c6209ed9171a": "Worktree entfernt",
-  "8c8165d6134b4078": "Karte konnte nicht zusammengeführt werden",
-  "ca88d32bcf6c2a9f": "Karte konnte nicht zusammengeführt werden.",
-  "b23f85a777e5e54b": "Merge-Konflikt",
-  "42c8d5647c2af63c": "Zurücksenden, um den Konflikt vor dem Zusammenführen zu lösen.",
-  "494fa59882344367": [["cardRef"], " zusammengeführt"],
-  "0b3f4d8b1d156503": "Worktree entfernen",
-  "c4208b8df8a84139": "Karte konnte nicht zurückgesendet werden",
-  "0353baceaa8c0ca8": "Feedback konnte nicht an den verknüpften Thread gesendet werden.",
-  "a2a4efdb352612a1": "Karte konnte nicht erneut versucht werden",
-  "77cd592f17365a18": "Karte konnte nicht erneut versucht werden.",
-  "249d2ce9882488c3": "Karten konnten nicht in die Warteschlange gestellt werden",
-  "1b8a49a9cfcc2566": "Karten konnten nicht in die Warteschlange gestellt werden.",
-  "07cad9e2f0c7d3ff": "Karte konnte nicht aus der Warteschlange entfernt werden",
-  "9e763356bf9c3df0": "Karte konnte nicht aus der Warteschlange entfernt werden.",
-  "d917512a87e8458d": "Board als Markdown kopiert",
-  "f19b7e5e9baceb57": "Board konnte nicht kopiert werden",
-  "161f5cfcefb404fe": "läuft",
-  "8323d0e8b0881219": "wartet auf Eingabe",
-  "b82c278beeaab681": "fehlerhaft",
-  "61705a725a36e38c": "inaktiv",
-  "43fc09715da6665b": "Keine Karten",
-  "7b6fa2d25194b43a": ["Checkliste ", ["done"], "/", ["total"]],
-  "918750c730b4cb95": ["Thread: ", ["title"], " · ", ["status"]],
-  "9e259392c649c774": ["Thread: ", ["title"]],
-  "36fc753aee7e9826": ["Meilenstein: ", ["name"]],
-  "6c91d0c4e5076c4f": ["blockiert durch ", ["refs"]],
-  "c16428509d6110d8": "Karten durchsuchen",
-  "7396d44bd1e6a2d7": "Suche leeren",
-  "e958b816eb430933": "Karte hinzufügen…",
-  "e195b15ac0be5ed8": ["Karte schnell zu ", ["column"], " hinzufügen"],
-  "4bdd69d2b43552e3": ["Projekt für Schnelleingabe: ", ["project"]],
-  "55c1f1fbda09abfe": ["Projekt: ", ["project"]],
-  "eb5b11ee4b0e5379": ["Warteschlange #", ["rank"]],
-  "f3b219fda44c8957": "In Warteschlange",
-  "866bd57e6d130fb9": ["Karten filtern, die auf Eingabe warten (", ["refs"], ")"],
-  "e04dc7ddd1312199": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " bereit zur Prüfung"],
-        "other": [["count"], " bereit zur Prüfung"]
-      }
-    ]
-  ],
-  "1a7756ff0f96c927": "Alle starten",
-  "5ced38e8849eda2d": ["Archivierte ausblenden (", ["count"], ")"],
-  "6ddd6cfe9ceba5cc": ["Archivierte anzeigen (", ["count"], ")"],
-  "993710fc0662fbaf": "Aktionen für Spalte Erledigt",
-  "d7bec284d1d474b5": "Spaltenaktionen",
   "6cb18c6792a92084": ["Karte hinzufügen zu ", ["column"]],
-  "59467bce3c2d771e": ["Karte ", ["title"], " aufgenommen"],
-  "cd87b569264f704f": "Karte aufgenommen",
+  "e0fee468937fdb90": "Was muss erledigt werden?",
+  "b05931f157569956": "Karte hinzufügen",
+  "b8280dcc9dac7ca8": "Titel",
+  "5d70d8f4b4a9f151": "Notizen",
+  "42ba73dc09e1ec4e": "Schreibe deinen Prompt oder Notizen…",
+  "a4627c1533e29c7d": "Priorität",
+  "aba29e77e52bca46": "Löschen",
+  "e7588632064e0364": "Kopiert",
+  "ffd3cdd328e21c9d": "Kopieren",
+  "47368d3ac3e0ddc9": "Karte konnte nicht hinzugefügt werden",
+  "81c6f301ec7ef1cd": "Karte konnte nicht gespeichert werden",
+  "08fa4e2bd419eebf": [
+    "Karte ",
+    ["cardRef"],
+    " löschen? Das kann nicht rückgängig gemacht werden."
+  ],
+  "7d8013af4cb7c980": "Karte konnte nicht gelöscht werden",
+  "3e7c66b9f389de7d": "Karte konnte nicht verschoben werden",
   "a00226ff0dfd70d1": ["Karte ", ["title"], " über ", ["column"]],
+  "59467bce3c2d771e": ["Karte ", ["title"], " aufgenommen"],
   "95ed4c510a39660f": ["Karte ", ["title"], " in ", ["column"], " abgelegt"],
   "ba698c70f3a9862b": ["Ziehen für Karte ", ["title"], " abgebrochen"],
-  "bb4d4b4bf6689dee": "Ziehen abgebrochen",
-  "2d28a736bf8f588b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Karte archivieren?"],
-        "other": [["count"], " Karten archivieren?"]
-      }
-    ]
-  ],
-  "3ced209394011731": "Beschreibe, was geändert werden muss…",
-  "cda420249fae33b9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          ["count"],
-          " Karte mit ",
-          ["model"],
-          " starten? Bis zu ",
-          ["limit"],
-          " laufen gleichzeitig."
-        ],
-        "other": [
-          ["count"],
-          " Karten mit ",
-          ["model"],
-          " starten? Bis zu ",
-          ["limit"],
-          " laufen gleichzeitig."
-        ]
-      }
-    ]
-  ],
-  "ef0a26c571874b77": "Merge-Konflikt",
-  "70fa7f22f38895f3": "Startet",
-  "512969dda2292ce4": "Läuft",
-  "626ac31c433b9a4c": "Eingabe erforderlich",
-  "2e40bd10322d7191": "Fehlgeschlagen",
-  "3fe9728594a7340c": "Filter zurücksetzen",
-  "7baa5b6ec90f9dab": "Alle starten",
-  "6c0a7356da0477e1": "Karten hier ablegen",
-  "fc443ff8127454dc": "Zum Starten nach „In Arbeit“ ziehen",
-  "325f8edb75816618": [
-    "Archivierte ausblenden (",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ")"
-  ],
-  "49f0502f7e5a34a8": [
-    "Archivierte anzeigen (",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ")"
-  ],
-  "10faea79eda70858": "Alle erledigten archivieren",
-  "250b67409d9e9312": "Keine Karten",
-  "841b8783a45a5c9d": "Builder",
-  "f99460d499b4e23a": "Wartend",
-  "e81eb41c412d4281": "Karte löschen?",
-  "c53670cf2da0fa72": [
-    "Dadurch wird ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " dauerhaft vom Board entfernt."
-  ],
-  "c71187ff8cff5f6d": "Archivierte Karten sind standardmäßig in Erledigt ausgeblendet und können jederzeit wiederhergestellt werden.",
-  "fe51821664f180d3": "Zurück zu In Arbeit senden",
-  "ca94089655cfb46f": [
-    "Feedback an ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " senden und zurück zu In Arbeit verschieben."
-  ],
-  "a1dc7fedbdc7d0e6": "Feedback",
-  "22bd7d769d80c9dc": "Alle Karten starten",
-  "d2cda203df31d03d": "Wähle ein Standardmodell für dieses Projekt, bevor du Karten startest.",
-  "61a51a2156de1172": "Alle starten",
-  "c854116a8e353184": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " offene Karte"],
-        "other": [["count"], " offene Karten"]
-      }
-    ],
-    " · ",
-    [
-      "readyCount",
-      "plural",
-      {
-        "one": [["readyCount"], " bereit zur Prüfung"],
-        "other": [["readyCount"], " bereit zur Prüfung"]
-      }
-    ]
-  ],
-  "acaeac3ff3ae3f0f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " offene Karte"],
-        "other": [["count"], " offene Karten"]
-      }
-    ]
-  ],
-  "2957bf719c599d45": [
-    "Board öffnen · ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " offene Karte"],
-        "other": [["count"], " offene Karten"]
-      }
-    ],
-    " · ",
-    [
-      "readyCount",
-      "plural",
-      {
-        "one": [["readyCount"], " bereit zur Prüfung"],
-        "other": [["readyCount"], " bereit zur Prüfung"]
-      }
-    ]
-  ],
-  "315298178763c6f8": [
-    "Board öffnen · ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " offene Karte"],
-        "other": [["count"], " offene Karten"]
-      }
-    ]
-  ],
-  "5e445ab5133913fd": [
-    "Board öffnen für ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "62de9d2925d1f158": "Board",
-  "8e6b522f5dff7f94": "Board-Liste einklappen",
-  "183b7cd10a8a8341": "Board-Liste ausklappen",
-  "f0d980d7b27c6a9d": "Board",
-  "99398ee643acc478": "Offen",
-  "d45febdc1c378009": "In Arbeit",
-  "57a702bb74ef655d": "Prüfung",
-  "7f2fab557c25a6da": "Erledigt",
-  "81b8334350831549": "Keine",
-  "b7ef9f0200d20db5": "Niedrig",
-  "e738020d366495de": "Mittel",
-  "1278b2564e8de063": "Hoch",
-  "eedfcd52c396c4ca": "Konnte nicht zum Board hinzugefügt werden",
-  "c04c905fecfdcca5": "Zum Board hinzugefügt",
-  "09bb237fee3cb81b": "Karte konnte nicht gestartet werden",
+  "2ecfcdf8f771a9f5": "Board durchsuchen",
+  "9eda62107551fc6d": "Alle Projekte",
+  "1d716405b9369793": "Board konnte nicht geladen werden",
+  "9bbecec926c3b695": "Wiederholen",
+  "5cda9aba61e81ac5": "Zu erledigen",
+  "fc5c28cebea3fb27": "In Arbeit",
+  "4a34dab9b1d35775": "In Prüfung",
+  "6c36be72fff7eb67": "Erledigt",
+  "71f1cb062513f752": "Keine",
+  "6fe52724e9b3d64d": "Niedrig",
+  "ba6037dc6e84be5f": "Mittel",
+  "8aee6889945ec0d5": "Hoch",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " Min. ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " Std. ", ["minutes"], " Min."],
@@ -11530,7 +10986,6 @@
   "0cb5a221e9e13a4e": "Der Agent liest hier die Logs und den Quellcode von T3 Code und fragt nach, bevor er eine Korrektur anwendet oder etwas veröffentlicht.",
   "b29e1856c4aab31f": "Dieser Rechner",
   "275a97b4af3c6482": "Befehl für ein Terminal kopieren",
-  "e7588632064e0364": "Kopiert",
   "b5d49146d29126c6": [
     "oder führe aus:",
     {
@@ -11573,6 +11028,7 @@
       "v": "v"
     }
   ],
+  "55b936e3014e16c8": "Diff öffnen",
   "61ec59d311a6d89f": "Eingereiht",
   "faafe7a671300409": "Läuft",
   "38d6f9a6c39ef905": "Wartet",
@@ -12300,6 +11756,7 @@
   "24cb12984b89efcc": "Geräte, die sich bei deinem T3-Connect-Konto anmelden, warten, bis jemand, der hier bereits verbunden ist, sie genehmigt.",
   "830c0d59f168e295": "Vernetze deine Geräte. Veröffentliche diese Umgebung und verbinde die übrigen, alles an einem Ort.",
   "caaf2ca5395728f5": "Nicht mehr anzeigen",
+  "fb4516dffeebe159": "Fertig",
   "a4461ecfdea68985": "In deinem Konto sind noch keine anderen Umgebungen veröffentlicht. Veröffentliche eine von einem anderen Gerät, dann erscheint sie hier.",
   "1a8f76b3aee18b3c": "Aktuelle Installation wird geprüft",
   "eff1b91c43c2b398": "Warte auf das Installationsprogramm",
@@ -13163,6 +12620,7 @@
       "v": "v"
     }
   ],
+  "166e4903e8ae7b37": "Labels",
   "cdac45c7efe1cfcc": "keine",
   "115e0df4e8da2704": "Zugewiesene Personen",
   "7dd58ad67a6de5ba": "niemand",
@@ -13192,6 +12650,7 @@
   "920a5aff23fb3601": "Dieses Issue konnte nicht aktualisiert werden",
   "3ae8121f7b01bef0": "Issue-Titel",
   "133d7c7d7e275e56": "Titel bearbeiten",
+  "92e0c20d16914811": "Labels",
   "ceb04aa7bec4922a": "Zum Ändern von Labels ist Triage-Zugriff auf diesen Tracker nötig.",
   "d37430d49c7b81e2": "Zugewiesene Personen",
   "6c153c606975ca7d": "Zum Ändern zugewiesener Personen ist Triage-Zugriff auf diesen Tracker nötig.",
@@ -14806,6 +14265,7 @@
     "“"
   ],
   "335f16c766b675f9": "Die Hosts wurden danach durchsucht. Versuche weniger Wörter oder suche nach Nummer, Autor oder Branch.",
+  "3e2e4940c7332c07": "Suche leeren",
   "904ba7dd648e09c0": "Alle",
   "497c9e51db9e4bce": "Nur Entwürfe",
   "2d1a5f9429b12bf0": "Entwürfe ausblenden",
@@ -17046,6 +16506,7 @@
   "28ae40441a7b3ab3": [["platform"], " teilweise verfügbar"],
   "d12a179efc5bf053": [["platform"], " nicht verfügbar"],
   "66d57dda38bd60f6": "Auf diesem Rechner nicht eingerichtet.",
+  "f5b66c481aa3e4df": "Bearbeiten",
   "3b20ef0670ae4b0b": "Rechner über SSH",
   "121ccffacb6b8c6d": "Expo-Simulatoren",
   "130b55a1410a8030": "Simlock-Pool (Alpha)",
@@ -17588,6 +17049,7 @@
   "0b433751692060bb": "Verbinde dich mit einer Umgebung, bevor du dieses Profil entfernst.",
   "57b2f819950c1dde": "Profildaten konnten nicht gelöscht werden. Versuch es erneut.",
   "92644435a810d293": "Profile trennen Cookies und Anmeldungen. Inkognito-Daten werden beim Schließen der App gelöscht.",
+  "12ba7656499a5d7b": [["name"], " umbenennen"],
   "45c58c290029a7fc": "Standard",
   "dffcdfb797dc8a95": ["Optionen für ", ["name"]],
   "0a50dcfccedd6ac3": "Verbinde dich mit einer Umgebung, um Profildaten zu löschen",
@@ -17747,8 +17209,6 @@
   "e18fd44f484b3828": "Vorschau: URL fokussieren",
   "12d674360d35e41c": "Vorschau: Auf Seite suchen",
   "da88794b2ed9fae5": "Board: Board öffnen",
-  "7a7c430a8f34e681": "Board: Neue Karte",
-  "ca32352f108bd81a": "Board: Suchen",
   "1ff0e38c0910f5b9": ["Thread: Springen: ", ["n"]],
   "e4578896f73e2944": ["Modellauswahl: Springen: ", ["n"]],
   "c173c8bbc749f2b9": ["Skript ausführen: ", ["name"]],
@@ -18011,6 +17471,8 @@
   "ad4c0dc7cb149010": "Neu starten und ausschalten",
   "6cf55bab5d92fa90": "Neu starten und einschalten",
   "cf6dd5eb5d624b4b": "Mikrofone, bevorzugte zuerst",
+  "77ed3a8ee4c895f3": [["name"], " nach oben verschieben"],
+  "efea9381e4240de0": [["name"], " nach unten verschieben"],
   "83cae9e2273bb008": [["name"], " vergessen"],
   "e78e2b3c49707388": "Nicht verbunden",
   "6cb2ba29a0e46a59": "Mikrofontest ist in diesem Browser nicht verfügbar. Verwende HTTPS oder die Desktop-App.",
@@ -18190,6 +17652,7 @@
   "b7820a37d8ff1918": "Repositorys in diesem Ordner gehören zum Projekt, sobald sie dort liegen. Füge einen Ordner hinzu, um eines von woanders einzubinden.",
   "111a44209dc6e701": "Entfernen",
   "daafb41c2b3c066f": "In Arbeitsbereichsdatei",
+  "2c5c798252f91fdc": "Hinzufügen",
   "7e4d1ce9725c2327": "Verfolge ein Repository oder einen Ordner an beliebiger Stelle auf dem Rechner dieses Projekts.",
   "477d4252dc7c3df4": "Ordnerpfad",
   "d00aa47a947923ee": "Ordner werden geladen…",
@@ -18879,7 +18342,6 @@
   "a7f525695195f5b3": "Umbenennen…",
   "579a261154e2db62": "MCP-URL kopieren",
   "4a1e6124e121d54f": "Trace-ID kopieren",
-  "ffd3cdd328e21c9d": "Kopieren",
   "8693499e957364d1": "Mehr Tunnel erhalten",
   "903d91cbbe864b52": "Keine gespeicherten Remote-Umgebungen",
   "b7ea7dfbb8ca647c": "So",
@@ -18964,6 +18426,7 @@
   "a75a0689bcb3fae9": "Jede Ausführung startet eine neue Sitzung in diesem Thread, ohne den Kontext früherer Ausführungen.",
   "1a1bbef01a4c2aaf": "Ziel",
   "5c4e7c23312b0d86": "Ziel-Thread",
+  "8b479a8cc85ec5d8": "Threads durchsuchen",
   "93b04434101c9bf1": "Alle Threads durchsuchen...",
   "541e21fa1e96b792": "Geplante Aufgabe ist unvollständig",
   "e27927a14d0cbb8a": "Füge einen Titel, einen Prompt, ein Projekt und ein Modell hinzu.",
@@ -20408,6 +19871,7 @@
   "bd4222786f070821": "Gespeicherte Browser-Aufnahmen nach so vielen Tagen löschen. Ältere Aufnahme-Links öffnen sich dann nicht mehr.",
   "2c7c50c2fa083703": "Alte rotierte Logs löschen",
   "9b4cb2120752a649": "Inaktive rotierte Log-Dateien nach so vielen Tagen löschen. Aktuelle Logs bleiben erhalten.",
+  "80d58a3fd4e4212a": "Projekt",
   "de770505be25f1ff": "Ordner",
   "ada7b9a4d96959d2": "Thread",
   "3c0300c97b7abfeb": [
@@ -20962,6 +20426,7 @@
     ["name"],
     " nicht mehr verwenden; die Datei bleibt auf der Festplatte"
   ],
+  "d810ec7c6078968a": [["name"], " löschen"],
   "07eef13e9bd59a25": "Wörter hinzufügen, durch Kommas getrennt",
   "79bd76f73cb78738": ["Ein Wort oder eine Phrase zu ", ["label"], " hinzufügen"],
   "77c7740b0f77268b": ["Alias für ", ["term"]],
@@ -21605,6 +21070,7 @@
   "e2d530b6975f1016": "Hinweis zum Anbieter-Update schließen",
   "3cef7762c22f5fb1": "Ausblenden, bis sich der Anbieterstatus ändert",
   "f5469d271e657e67": ["Board öffnen (", ["shortcut"], ")"],
+  "85409ca587990be9": "Board öffnen",
   "689aaab6a2ebc383": ["Neuer Thread (", ["shortcut"], ")"],
   "fb3e47fd490abb12": "Thread-Suche leeren",
   "dc86c8aff6df73a3": ["Neuer Thread im aktuellen Projekt: Shift+Klick (", ["shortcut"], ")"],
@@ -22143,6 +21609,7 @@
   "acf04563f65f2f57": ["Helligkeit ", ["value"], " %"],
   "9c015d3d034316cb": "Verwende die Pfeiltasten, um den fokussierten Wert anzupassen. Halte Shift für größere Schritte. Pos1 und Ende setzen Minimum und Maximum. Mit Tab wechselst du zwischen Sättigung und Helligkeit.",
   "d1e37949be64f38d": "Schließen",
+  "38f796092bf8ccab": "Schließen",
   "01b207e2441ffb52": "Seitenleiste einblenden",
   "5cf7212ba26f2046": "Seitenleiste skalieren",
   "8f4c3f16439debac": "Seitenleiste umschalten",

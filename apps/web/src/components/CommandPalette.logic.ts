@@ -408,7 +408,6 @@ export function buildProjectActionItems(input: {
   valuePrefix: string;
   icon: (project: CommandPaletteProject) => ReactNode;
   runProject: (project: CommandPaletteProject) => Promise<void>;
-  title?: (project: CommandPaletteProject) => string;
   searchTerms?: (project: CommandPaletteProject) => ReadonlyArray<string>;
   renderDescription?: (project: CommandPaletteProject) => ReactNode;
   shortcutCommand?: KeybindingCommand;
@@ -425,7 +424,7 @@ export function buildProjectActionItems(input: {
         project.workspaceRoot,
         ...(input.searchTerms?.(project) ?? []),
       ],
-      title: input.title?.(project) ?? project.displayName,
+      title: project.displayName,
       description: input.renderDescription?.(project) ?? project.workspaceRoot,
       icon: input.icon(project),
       ...(input.shortcutCommand !== undefined ? { shortcutCommand: input.shortcutCommand } : {}),

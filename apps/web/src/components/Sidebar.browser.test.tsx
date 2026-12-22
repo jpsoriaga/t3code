@@ -1570,60 +1570,7 @@ describe("sidebar thread card layout", () => {
   });
 });
 
-describe("sidebar board section", () => {
-  it("navigates to all-projects and project boards and highlights the active board row", async () => {
-    window.localStorage.removeItem("t3code:sidebar:board-expanded");
-    using stack = new DisposableStack();
-    const previousSettings = getClientSettings();
-    stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
-
-    const alpha = project("alpha");
-    const beta = project("beta");
-    vi.mocked(usePrimaryEnvironmentId).mockReturnValue(EnvironmentId.make("local"));
-    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([EnvironmentId.make("local")]);
-    vi.mocked(useProjects).mockReturnValue([alpha, beta]);
-    vi.mocked(useQuietThreadShells).mockReturnValue([]);
-    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
-    vi.mocked(useHandleNewThread).mockReturnValue({
-      activeDraftThread: null,
-      activeThread: null,
-      defaultProjectRef: null,
-      defaultProjectFallbackReady: true,
-      handleNewThread: vi.fn(),
-      routeDraftId: null,
-      routeThreadRef: null,
-    });
-
-    await using screen = await render(
-      <SidebarProvider>
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-      </SidebarProvider>,
-      { router: "/board/local" },
-    );
-
-    const allRow = screen.getByTestId("sidebar-board-all-projects");
-    await expect.element(allRow).toHaveAttribute("data-active", "true");
-
-    const projectRows = screen.container.querySelectorAll<HTMLAnchorElement>(
-      '[data-testid="sidebar-board-project-row"]',
-    );
-    expect(projectRows).toHaveLength(2);
-    await userEvent.click(projectRows[0]!);
-    await vi.waitFor(() =>
-      expect(screen.router!.state.location.pathname).toBe("/board/local/alpha"),
-    );
-    await vi.waitFor(() => {
-      const updatedRows = screen.container.querySelectorAll<HTMLAnchorElement>(
-        '[data-testid="sidebar-board-project-row"]',
-      );
-      expect(updatedRows[0]?.dataset.active).toBe("true");
-    });
-
-    await userEvent.click(screen.getByTestId("sidebar-board-header"));
-    await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/board/local"));
-  });
-
+describe("sidebar board button", () => {
   it("opens the all-projects or active project board from the header button and shortcut", async () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
@@ -1664,6 +1611,7 @@ describe("sidebar board section", () => {
     await userEvent.click(openBoardButton);
     await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/board/local"));
 
+    await screen.router!.navigate({ to: "/" });
     const alphaThreadRef = scopeThreadRef(alpha.environmentId, alphaThread.id);
     vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: alphaThreadRef });
     vi.mocked(useHandleNewThread).mockReturnValue({

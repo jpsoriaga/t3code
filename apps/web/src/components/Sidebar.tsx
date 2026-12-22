@@ -2,7 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
-import { EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
+import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
   dropThreadContext,
@@ -13,7 +13,7 @@ import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./CustomSnoozeDialog";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import {
   DndContext,
@@ -73,7 +73,6 @@ import {
   ChevronDownIcon,
   FolderIcon,
   FolderPlusIcon,
-  KanbanIcon,
   PlusIcon,
   SettingsIcon,
 } from "lucide-react";
@@ -88,7 +87,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
-import { type AnyRouter, useLocation, useMatches, useRouter } from "@tanstack/react-router";
+import { type AnyRouter, useMatches, useRouter } from "@tanstack/react-router";
 
 import {
   isAtomCommandInterrupted,
@@ -160,7 +159,6 @@ import {
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { environmentProjects } from "../state/projects";
-import { projectBoardEnvironment } from "../state/projectBoard";
 import { threadEnvironment } from "../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
 import { useThreadSearch } from "../state/queries";
@@ -254,7 +252,6 @@ import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { Button } from "./ui/button";
-import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { isProjectPinShortcut, ProjectPinButton } from "./ProjectPinButton";
 import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
 import {
@@ -292,11 +289,6 @@ import {
   useSidebarDrafts,
 } from "./sidebar/SidebarDraftBlock";
 import {
-  SidebarBoardCountBadge,
-  SidebarOpenBoardTooltipContent,
-} from "./board/SidebarBoardCountBadge";
-import { parseSidebarBoardRoute, SidebarBoardSection } from "./board/SidebarBoardSection";
-import {
   SidebarProjectFolderHeader,
   sidebarFolderRowId,
 } from "./sidebar/SidebarProjectFolderHeader";
@@ -327,41 +319,6 @@ function sameSidebarProviderEntries(
     }
   }
   return true;
-}
-
-export const sidebarOpenCardCountsAtom = Atom.make((get) => {
-  const next = new Map<string, number>();
-  for (const [environmentId] of get(environmentPresentations.serverConfigsAtom)) {
-    const result = get(projectBoardEnvironment.openCardCounts({ environmentId, input: {} }));
-    const data = AsyncResult.getOrElse(result, () => null);
-    if (data !== null) {
-      for (const entry of data.counts) {
-        if (entry.count > 0) {
-          next.set(`${environmentId}:${entry.projectId}`, entry.count);
-        }
-      }
-    }
-  }
-  const previous = Option.getOrNull(get.self<ReadonlyMap<string, number>>());
-  if (
-    previous !== null &&
-    previous.size === next.size &&
-    [...next].every(([key, value]) => previous.get(key) === value)
-  ) {
-    return previous;
-  }
-  return next;
-});
-
-function projectGroupOpenCardCount(
-  group: SidebarProjectSnapshot,
-  counts: ReadonlyMap<string, number>,
-): number {
-  let total = 0;
-  for (const ref of group.memberProjectRefs) {
-    total += counts.get(`${ref.environmentId}:${ref.projectId}`) ?? 0;
-  }
-  return total;
 }
 
 // Resolve providers per environment because default instance ids collide across environments.
@@ -899,7 +856,6 @@ function useSidebarLookups() {
   const environments = useEnvironmentIdentities();
   const serverConfigs = useServerConfigs();
   const providerEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
-  const openCardCountsByProjectKey = useAtomValue(sidebarOpenCardCountsAtom);
   const projectGroups = useSidebarProjectGroups();
   const environmentLabelById = new Map(
     environments.map((environment) => [environment.environmentId, environment.label] as const),
@@ -931,7 +887,6 @@ function useSidebarLookups() {
     projectGroups,
     environmentLabelById,
     providerEntriesByEnvironment,
-    openCardCountsByProjectKey,
     projectByKey,
     projectDisplayNameByKey,
     projectGroupByScopeKey,
@@ -1005,7 +960,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectGroups,
     environmentLabelById,
     providerEntriesByEnvironment,
-    openCardCountsByProjectKey,
     projectByKey,
     projectDisplayNameByKey,
     projectGroupByScopeKey,
@@ -1097,15 +1051,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     select: (matches) =>
       matches.find((match) => isSidebarUtilityPage(match.pathname))?.pathname ?? null,
   });
-  const locationPathname = useLocation({
-    select: (location) => location.pathname,
-  });
-  const activeBoardRoute = parseSidebarBoardRoute(locationPathname);
-  const allBoardsEnvironmentId =
-    (activeBoardRoute !== null ? EnvironmentId.make(activeBoardRoute.environmentId) : null) ??
-    primaryEnvironmentId ??
-    projectGroups[0]?.environmentId ??
-    null;
   const routeDraftThread = useComposerDraftStore((store) =>
     routeTarget?.kind === "draft" ? store.getDraftSession(routeTarget.draftId) : null,
   );
@@ -1377,57 +1322,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       openProjectSettings(projectGroup);
     },
   );
-  const resolveProjectBoardTarget = useStableCallback((group: SidebarProjectSnapshot) => {
-    const [entry] = buildSidebarProjectPickerEntries({
-      groups: [group],
-      preferredProjectRef: resolveThreadActionProjectRef({
-        ...newThreadContext,
-        activeThread: newThreadContext.activeThread ?? undefined,
-      }),
-    });
-    return entry?.targetProject ?? group;
-  });
-  const closeMobileSidebarForBoard = useStableCallback(() => {
+  const boardEnvironmentId = primaryEnvironmentId ?? projectGroups[0]?.environmentId ?? null;
+  /** Opens the viewed thread's project board, else the All projects board. */
+  const openBoard = useStableCallback(() => {
     if (isMobile) setOpenMobile(false);
-  });
-  const navigateToProjectBoard = useStableCallback(
-    (target: { readonly environmentId: string; readonly projectId: string }) => {
-      closeMobileSidebarForBoard();
+    if (router.state.location.pathname.startsWith("/board/")) return;
+    const viewed = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
+    if (viewed?.projectId) {
       void router.navigate({
         to: "/board/$environmentId/$projectId",
-        params: { environmentId: target.environmentId, projectId: target.projectId },
+        params: { environmentId: viewed.environmentId, projectId: viewed.projectId },
       });
-    },
-  );
-  const openProjectBoard = useStableCallback((group: SidebarProjectSnapshot) => {
-    const target = resolveProjectBoardTarget(group);
-    navigateToProjectBoard({ environmentId: target.environmentId, projectId: target.id });
-  });
-  const viewedThreadForBoard = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
-  const activeBoardProjectTarget =
-    viewedThreadForBoard && viewedThreadForBoard.projectId.length > 0
-      ? {
-          environmentId: viewedThreadForBoard.environmentId,
-          projectId: viewedThreadForBoard.projectId,
-        }
-      : activeBoardRoute?.kind === "project"
-        ? {
-            environmentId: activeBoardRoute.environmentId,
-            projectId: activeBoardRoute.projectId,
-          }
-        : null;
-  const boardAvailable = activeBoardProjectTarget !== null || allBoardsEnvironmentId !== null;
-  const openBoardFromContext = useStableCallback(() => {
-    if (activeBoardProjectTarget !== null) {
-      navigateToProjectBoard(activeBoardProjectTarget);
-      return;
+    } else if (boardEnvironmentId !== null) {
+      void router.navigate({
+        to: "/board/$environmentId",
+        params: { environmentId: boardEnvironmentId },
+      });
     }
-    if (allBoardsEnvironmentId === null) return;
-    closeMobileSidebarForBoard();
-    void router.navigate({
-      to: "/board/$environmentId",
-      params: { environmentId: allBoardsEnvironmentId },
-    });
   });
   const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
     if (isMobile) setOpenMobile(false);
@@ -1454,7 +1365,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           api.contextMenu.show(
             [
               { id: "new-thread", label: gt`New thread` },
-              { id: "open-board", label: gt`Open board`, icon: "kanban" },
               { id: "copy-path", label: gt`Copy path` },
               ...(canPinProject(group)
                 ? [
@@ -1473,9 +1383,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         switch (clicked.value) {
           case "new-thread":
             startThreadInProjectFolder(group);
-            return;
-          case "open-board":
-            openProjectBoard(group);
             return;
           case "copy-path":
             copyPathToClipboard(group.workspaceRoot, { path: group.workspaceRoot });
@@ -3210,10 +3117,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         context: threadShortcutContext(routeThreadRef),
       });
       if (capture && command === "board.open") {
-        if (!boardAvailable || blockConfirmationShortcut(event)) return;
+        if (blockConfirmationShortcut(event)) return;
         event.preventDefault();
         event.stopPropagation();
-        openBoardFromContext();
+        openBoard();
         return;
       }
       const navigateToRowKey = (targetRowKey: string | null) => {
@@ -3256,12 +3163,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       window.removeEventListener("keydown", onBubbleKeyDown);
     };
   }, [
-    boardAvailable,
     draftIdByRowKey,
     keybindings,
     navigateToDraft,
     navigateToThread,
-    openBoardFromContext,
+    openBoard,
     orderedRowKeys,
     routeRowKey,
     routeThreadRef,
@@ -3313,7 +3219,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     openCommandPalette({ open: "new-thread-in" });
   };
 
-  const openBoardShortcutLabel = shortcutLabelForCommand(keybindings, "board.open");
   const newThreadShortcutLabel =
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (shouldCreateNewThreadInCurrentProject(false, scopeGroups.length, projectGroups.length)
@@ -3490,9 +3395,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           );
                         }
                         const project = projectGroupByScopeKey.get(item.value) ?? null;
-                        const openCardCount = project
-                          ? projectGroupOpenCardCount(project, openCardCountsByProjectKey)
-                          : 0;
                         const isSelected = project
                           ? projectScopeKeys.includes(item.value)
                           : projectScopeKeys.length === 0;
@@ -3523,13 +3425,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               )}
                             </ProjectScopeRowIcon>
                             <span className="min-w-0 truncate text-sm">{item.label}</span>
-                            {project && openCardCount > 0 ? (
-                              <SidebarBoardCountBadge
-                                environmentId={project.environmentId}
-                                projectId={project.id}
-                                openCardCount={openCardCount}
-                              />
-                            ) : null}
                             {project && showProjectEnvironments ? (
                               <ProjectEnvironmentBadge
                                 group={project}
@@ -3539,38 +3434,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             ) : null}
                             {project ? (
                               <ProjectRowActions
-                                board={
-                                  <SharedTooltipTrigger
-                                    render={
-                                      <Button
-                                        size="icon-xs"
-                                        variant="ghost-muted"
-                                        aria-label={gt`Open board for ${{ project: project.displayName }}`}
-                                        onPointerDown={(event) => event.stopPropagation()}
-                                        onClick={(event) => {
-                                          event.preventDefault();
-                                          event.stopPropagation();
-                                          suppressNextScopeChangeRef.current = true;
-                                          dispatchProjectScopeMenu({
-                                            type: "open-changed",
-                                            open: false,
-                                          });
-                                          openProjectBoard(project);
-                                        }}
-                                      />
-                                    }
-                                    label={
-                                      <SidebarOpenBoardTooltipContent
-                                        environmentId={project.environmentId}
-                                        projectId={project.id}
-                                        projectName={project.displayName}
-                                        openCardCount={openCardCount}
-                                      />
-                                    }
-                                  >
-                                    <KanbanIcon aria-hidden className="size-3.5" />
-                                  </SharedTooltipTrigger>
-                                }
                                 pin={
                                   canPinProject(project) ? (
                                     <ProjectPinButton
@@ -3611,9 +3474,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   </ComboboxPopup>
                 </Combobox>
               }
-              onOpenBoard={openBoardFromContext}
-              boardAvailable={boardAvailable}
-              openBoardShortcutLabel={openBoardShortcutLabel}
+              onOpenBoard={openBoard}
+              boardAvailable={boardEnvironmentId !== null}
+              openBoardShortcutLabel={shortcutLabelForCommand(keybindings, "board.open")}
               onNewThread={handleNewThreadClick}
               newThreadDisabled={projects.length === 0}
               newThreadShortcutLabel={newThreadShortcutLabel}
@@ -3640,18 +3503,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
-        {!isSearchingThreads && (allBoardsEnvironmentId !== null || projectGroups.length > 0) ? (
-          <SidebarGroup>
-            <SidebarBoardSection
-              allBoardsEnvironmentId={allBoardsEnvironmentId}
-              projectGroups={projectGroups}
-              openCardCountsByProjectKey={openCardCountsByProjectKey}
-              activeBoardRoute={activeBoardRoute}
-              resolveProjectTarget={resolveProjectBoardTarget}
-              onNavigate={closeMobileSidebarForBoard}
-            />
-          </SidebarGroup>
-        ) : null}
         <SidebarGroup className="flex-1" role="presentation">
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
@@ -3946,13 +3797,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               key={`project-folder:${folder.group.projectKey}`}
                               group={folder.group}
                               collapsed={folder.collapsed}
-                              openCardCount={projectGroupOpenCardCount(
-                                folder.group,
-                                openCardCountsByProjectKey,
-                              )}
                               hiddenThreads={folder.hiddenThreads}
                               onToggle={toggleProjectFolder}
-                              onOpenBoard={openProjectBoard}
                               onNewThread={startThreadInProjectFolder}
                               onContextMenu={handleProjectFolderContextMenu}
                             />,

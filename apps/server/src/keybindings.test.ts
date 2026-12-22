@@ -192,6 +192,22 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
+  it.effect("skips board shortcuts saved by earlier fork builds without an issue", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      yield* fs.writeFileString(
+        keybindingsConfigPath,
+        JSON.stringify([
+          { key: "n", command: "board.newCard", when: "boardPageOpen && !editableFocus" },
+          { key: "/", command: "board.search", when: "boardPageOpen && !editableFocus" },
+        ]),
+      );
+      const keybindings = yield* Keybindings.Keybindings;
+      assert.deepEqual((yield* keybindings.loadConfigState).issues, []);
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("ignores invalid entries in runtime and reports them as issues", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

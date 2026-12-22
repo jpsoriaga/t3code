@@ -44,7 +44,6 @@ import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
-import { AddThreadToBoardControl } from "../board/AddThreadToBoardControl";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -412,14 +411,6 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
-      {isServerThread && activeProject !== null ? (
-        <AddThreadToBoardControl
-          environmentId={activeThreadEnvironmentId}
-          projectId={activeProject.id}
-          threadId={activeThreadId}
-          threadTitle={activeThreadTitle}
-        />
-      ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );
